@@ -1,0 +1,733 @@
+{
+  "source": {
+    "id": "barbaste2026",
+    "title": "Harness Engineering: Anatomy, Architecture, and Evolution of Coding Agents — A Source-Code Study of Eleven Systems",
+    "authors": ["Paul Barbaste", "Tristan Darrigol", "Germain Vu", "Tom Wiltberger"],
+    "affiliations": ["Inclusive Brains", "Wavestone AI Lab"],
+    "arxiv": "2609.00006",
+    "url": "https://arxiv.org/abs/2609.00006",
+    "submitted": "2026-07-15",
+    "edition": "Second edition (expands an April 2026 study from 8 to 11 systems plus a meta-harness contrast point)",
+    "license": "CC BY 4.0",
+    "length": "83 pages, 7 figures, 18 tables",
+    "method": "Source-code reading of pinned releases; no benchmarking or ranking. Inventory claims (tool counts, versions) are dated to July 2026 pins; structural claims are expected to last.",
+    "thesis": "In the first half of 2026 the coding harness turned from tool into platform. The competitive unit is no longer the agent loop; it is the ecosystem surface around it.",
+    "corpusLines": "about 4 million lines of Python, TypeScript and Rust"
+  },
+
+  "core": {
+    "equation": "Agent = Model + Harness",
+    "model": "Supplies the intelligence.",
+    "harness": "Everything except the model: the runtime that connects an LLM to the world through its loop, tools, context management, safety controls, orchestration and extension surfaces.",
+    "harnessEngineering": "The discipline of designing and evolving that runtime. The term entered circulation in February 2026.",
+    "crossCutting": [
+      {"id": "interface", "name": "Interface layer", "text": "How people and programs reach the harness: TUI, CLI flags, IDE protocol, HTTP server, SDK."},
+      {"id": "substrate", "name": "Session substrate", "text": "Transcripts, persistence, resume and fork, shared by every subsystem."}
+    ],
+    "notHarness": [
+      {"id": "scaffold", "vs": "Scaffold", "text": "Near-synonyms in practice. Where useful, the scaffold is the structural code (loop, registries) and the harness is the shipped runtime that embeds it.", "example": "Mini-SWE-Agent's scaffold is about 100 lines; Claude Code's harness is a product with a terminal UI, permissions and a plugin ecosystem."},
+      {"id": "framework", "vs": "Agentic framework", "text": "A framework (LangChain, AutoGen, CrewAI) is a library a developer imports to build an agent. A harness is a runtime the developer works inside.", "example": "The line is dissolving from both sides: harnesses ship as SDKs, framework vendors ship harnesses (§14.2)."},
+      {"id": "evalharness", "vs": "Evaluation harness", "text": "The SWE-bench 'harness' wraps an agent to run it against tasks. An agent harness wraps a model to make it act.", "example": "Same word, opposite direction."},
+      {"id": "orchestrator", "vs": "Orchestrator (meta-harness)", "text": "Coordinates one or more harnesses from above and implements no editing loop of its own.", "example": "Omnigent is evidence about harnesses, not one of them."}
+    ]
+  },
+
+  "subsystems": [
+    {
+      "id": "loop", "d": "D1", "name": "Agent loop", "short": "Loop", "section": "§6",
+      "role": "Alternates inference with action execution; owns stop conditions and failure recovery.",
+      "problem": "A model only produces text. Something has to call it, run what it asks for, feed results back, and decide when to stop or recover when it goes in circles.",
+      "minimal": {"system": "mini-swe", "text": "A linear while loop over one bash tool."},
+      "maximal": [{"system": "openhands", "text": "Event-sourced conversation over a persistent event log, with parallel action batches."}],
+      "question": "Mini-SWE-Agent's ~100-line loop and OpenHands's event-sourced engine report SWE-bench scores in the same range. What, then, is all the extra loop code for?",
+      "answer": "Production readiness rather than task completion: replay and fork, crash recovery, parallelism, stuck detection, UX. Observation 1: loop sophistication does not predict benchmark results.",
+      "spectrum": {
+        "type": "levels", "title": "Three loop paradigms (all build on ReAct)",
+        "levels": [
+          {"name": "Iterative action-observation", "text": "Prompt → model call → execute tools → observe → repeat. OpenClaw runs an event-driven variant.", "systems": ["mini-swe", "pi", "claude-code", "codex", "gemini", "vibe", "hermes", "opencode", "openhands", "openclaw"]},
+          {"name": "Reflection-augmented", "text": "Apply edits, run lint and tests, feed failures back for another attempt. Hermes moves the same function into its stop condition (verify-on-stop).", "systems": ["aider"]},
+          {"name": "Coordinator-worker overlay", "text": "Layered on the iterative loop: a coordinator spawns workers and synthesizes results. Prescriptive in Claude Code and Codex, configuration-gated in Hermes.", "systems": ["claude-code", "codex", "hermes"]}
+        ],
+        "note": "Most production loops compose several primitives (ReAct, generate-test-repair, plan-execute, retry). Plan modes in all four provider-native systems are plan-execute grafted onto ReAct."
+      },
+      "table": {
+        "title": "Loop characteristics (Table 5)",
+        "columns": ["Loop type", "Concurrency", "Stuck detection", "Stop condition"],
+        "rows": {
+          "openhands": ["Event-sourced conversation", "Parallel batches with resource locks (limit default 1)", "5 scenarios", "State = FINISHED"],
+          "aider": ["Generator + reflect", "Sequential", "Max reflections", "Stream ends, no reflection pending"],
+          "claude-code": ["Streaming + batch", "Safety-partitioned", "None (manual)", "end_turn"],
+          "codex": ["Tokio async state machine", "FuturesOrdered", "None", "end_turn"],
+          "gemini": ["Async generator + scheduler", "Parallel; edits forced sequential; model-visible wait_for_previous", "Hybrid: SHA-256 + LLM check after 30 turns", "end_turn / 100 turns"],
+          "vibe": ["Async + middleware", "asyncio.create_task", "Middleware (turn, price, token, compact)", "end_turn"],
+          "mini-swe": ["Linear while", "Sequential", "Step limit, format-error cap, wall clock", "Exit message"],
+          "hermes": ["Budgeted while + stop-guards", "Parallel batches (8 workers, safety-gated)", "SHA-256 call signatures (warn-first)", "Text reply unless verify-on-stop vetoes; 90-iteration budget"],
+          "pi": ["Functional while + steer/follow-up queues", "Promise.all; per-file mutation queue", "None (by design)", "end_turn (no cap)"],
+          "opencode": ["Log-as-queue while(true)", "Parallel, uncapped", "Doom loop → permission ask", "No tool calls; steps default to infinity"],
+          "openclaw": ["Event-driven ACP", "RPC isolation", "Rate limit", "Session end"]
+        }
+      }
+    },
+    {
+      "id": "llm", "d": "D2", "name": "LLM integration", "short": "LLM", "section": "§7",
+      "role": "Speaks provider protocols; assembles the prompt; manages caching, thinking and routing.",
+      "problem": "Every provider has its own wire format, caching rules, reasoning controls and quirks, and every model responds differently to the same prompt. Ignoring this wastes money and capability.",
+      "minimal": {"system": "mini-swe", "text": "One LiteLLM call, one Jinja template."},
+      "maximal": [{"system": "hermes", "text": "Five owned transports, 29 provider profiles."}, {"system": "codex", "text": "Server-delivered model catalog."}],
+      "question": "Do you have to be a model vendor to get provider-native optimizations like cache breakpoints and thinking budgets?",
+      "answer": "No. Hermes, Pi and OpenCode reach them from multi-provider code by paying the per-provider conditional-code cost centrally. What only vendors keep is the update loop: re-tuning behavior server-side on model-release day (Observation 2).",
+      "spectrum": {
+        "type": "levels", "title": "Provider abstraction spectrum",
+        "levels": [
+          {"name": "Single-provider, tight coupling", "text": "Built on one vendor's SDK and features.", "systems": ["claude-code", "codex", "gemini"]},
+          {"name": "Provider-first, generic fallback", "text": "Native backend for the home provider, a generic adapter for the rest.", "systems": ["vibe"]},
+          {"name": "Multi-provider via abstraction layer", "text": "Delegates provider differences to LiteLLM.", "systems": ["openhands", "aider", "mini-swe"]},
+          {"name": "Multi-provider via owned transports", "text": "Hand-written wire protocols plus per-model quirk metadata. OpenCode's inner plumbing is the Vercel AI SDK.", "systems": ["hermes", "pi", "opencode"]},
+          {"name": "Hybrid plugin-based", "text": "Providers arrive as plugins.", "systems": ["openclaw"]}
+        ]
+      },
+      "table": {
+        "title": "Prompt architectures (Table 6)",
+        "columns": ["Architecture", "Caching"],
+        "rows": {
+          "openhands": ["PromptRegistry: 18 named static sections + dynamic block", "STATIC/DYNAMIC two-block assembly"],
+          "aider": ["Polymorphic CoderPrompts per edit format", "Per-model cache control"],
+          "claude-code": ["12–15 named sections with a dynamic boundary marker", "Static prefix hashed and cached globally"],
+          "codex": ["Server-delivered per-model prompts (model catalog)", "Cache key from thread id"],
+          "gemini": ["PromptProvider with capability gating (modern/legacy snippets)", "None"],
+          "vibe": ["Per-agent Markdown prompts + A/B variants", "Git status cached"],
+          "mini-swe": ["One-shot Jinja2 in YAML", "Anthropic markers"],
+          "hermes": ["Three tiers: stable, context, volatile", "Four breakpoints + bit-perfect normalized prefix"],
+          "pi": ["Single ~170-line builder", "Breakpoints with TTL tiers + cache-miss cost audit"],
+          "opencode": ["Model-family matrix: 9 base prompts", "Six cache dialects at once; system capped at 2 messages"],
+          "openclaw": ["ACP translator", "Per-provider"]
+        }
+      }
+    },
+    {
+      "id": "tools", "d": "D3", "name": "Tools & actions", "short": "Tools", "section": "§8",
+      "role": "Defines and executes what the agent can do, file editing above all.",
+      "problem": "The model needs a way to act on the repository. Too few tools make it awkward; too many bloat the prompt. And edits fail when the model's idea of the file drifts from the real file.",
+      "minimal": {"system": "mini-swe", "text": "bash only."},
+      "maximal": [{"system": "claude-code", "text": "43 typed tools with deferred loading."}, {"system": "codex", "text": "Tool calls as V8-executed code."}],
+      "question": "Claude Code ships 43 tools, but most of them never appear in the opening prompt. Why not?",
+      "answer": "Deferred loading: rarely used tools are hidden and found on demand through a search tool, cutting the initial prompt by about 40%. The paper recommends it once a harness passes about 15 tools (Recommendation 4).",
+      "spectrum": {
+        "type": "count", "title": "Tool count spectrum, July 2026 (Figure 3)",
+        "unit": "tools",
+        "values": {"mini-swe": 1, "pi": 7, "vibe": 12, "aider": 13, "opencode": 17, "openhands": 25, "codex": 27, "gemini": 35, "claude-code": 43, "hermes": 69, "openclaw": 109},
+        "notes": {"pi": "4 exposed by default", "aider": "edit formats, not tools", "codex": "default surface; full catalogs 30+", "hermes": "scoped per platform", "openclaw": "includes channel integrations"},
+        "threshold": {"value": 15, "label": "Deferred loading pays off above ~15 tools (Rec. 4)"}
+      },
+      "table": {
+        "title": "File editing strategies (Table 7)",
+        "columns": ["Format", "Matching", "Fallback"],
+        "rows": {
+          "claude-code": ["Exact string replacement", "Unique substring in file", "Error with context"],
+          "codex": ["*** Begin/End Patch DSL", "Unified diff hunks", "Hunk-level retry"],
+          "aider": ["13 formats (SEARCH/REPLACE, udiff, …)", "Exact → fuzzy (diff-match-patch)", "Similar-line suggestions"],
+          "openhands": ["str_replace_editor + apply_patch + Gemini-ported edit", "Exact unique match", "Error message; undo_edit"],
+          "gemini": ["edit (old/new string) + write_file", "Exact → flexible → regex → fuzzy", "LLM 'edit fixer' repairs the pair"],
+          "vibe": ["Exact edit + create-only write_file", "Exact unique substring", "Tool error on ambiguity"],
+          "mini-swe": ["sed/awk via bash", "Regex", "Shell error"],
+          "hermes": ["One patch tool: SEARCH/REPLACE + V4A DSL", "9-strategy fuzzy chain", "Closest-line hints; write_file after 3 failures"],
+          "pi": ["Multi-edit exact replacement", "Exact → Unicode/whitespace canonicalization", "Uniqueness guidance error"],
+          "opencode": ["Patch DSL (GPT family) or SEARCH/REPLACE (others)", "9-stage cascade (Levenshtein 0.65)", "Distinct not-found vs ambiguous errors"],
+          "openclaw": ["None", "—", "Not a code editor"]
+        }
+      }
+    },
+    {
+      "id": "memory", "d": "D4", "name": "Memory & context", "short": "Memory", "section": "§9",
+      "role": "Rations the context window; persists knowledge across turns and sessions.",
+      "problem": "Context windows fill up and quality degrades ('context rot'). Long sessions need compression, and useful knowledge should survive into the next session.",
+      "minimal": {"system": "mini-swe", "text": "Unbounded linear history."},
+      "maximal": [{"system": "codex", "text": "Agent-maintained cross-session memory pipeline."}, {"system": "gemini", "text": "Graph-based context distillation."}],
+      "question": "None of the eleven systems retrieves code with vector embeddings. What do they use instead?",
+      "answer": "Deterministic structure: ripgrep, glob, tree-sitter, the file system, and auto-discovered Markdown context files such as AGENTS.md or CLAUDE.md. Code changes minute to minute, which makes embeddings stale (Observation 9, Recommendation 8).",
+      "spectrum": {
+        "type": "levels", "title": "In-session context strategies, by sophistication (Figure 4)",
+        "levels": [
+          {"name": "Linear (no pruning)", "text": "History grows without limit. Good for reproducibility and trajectory analysis.", "systems": ["mini-swe"]},
+          {"name": "Recursive halving", "text": "Keep the newest half; summarize the older half; recurse.", "systems": ["aider", "openclaw"]},
+          {"name": "Pluggable condensation", "text": "Swappable condensers (10 in V0, consolidated to 3 in V1), event-sourced.", "systems": ["openhands"]},
+          {"name": "Threshold compaction", "text": "An LLM summarizes when usage crosses a token threshold. Seven of eleven converge here.", "systems": ["claude-code", "codex", "gemini", "vibe", "hermes", "pi", "opencode"]}
+        ],
+        "second": {
+          "title": "Who may write long-term memory? (§9.6)",
+          "levels": [
+            {"name": "Agent-maintained", "text": "A background sub-agent extracts and consolidates memories.", "systems": ["codex"]},
+            {"name": "Human-gated", "text": "An extraction agent proposes patches; the user applies them.", "systems": ["gemini"]},
+            {"name": "Bounded model-direct", "text": "The model edits memory files itself, within limits.", "systems": ["hermes", "openhands", "claude-code"]},
+            {"name": "Pre-turn recall", "text": "A memory sub-agent runs before each reply.", "systems": ["openclaw"]},
+            {"name": "Nothing persists", "text": "No memory beyond the session.", "systems": ["pi", "mini-swe"]}
+          ]
+        }
+      },
+      "table": {
+        "title": "Code retrieval without RAG (Table 13)",
+        "columns": ["Embeddings?", "How code is found"],
+        "rows": {
+          "openhands": ["No", "Grep/glob tools + terminal; AGENTS.md, .cursorrules ingestion"],
+          "aider": ["Only for its own docs (optional)", "RepoMap: tree-sitter symbols ranked PageRank-style within a token budget"],
+          "claude-code": ["No", "ripgrep + bash + on-demand reads; CLAUDE.md auto-discovery"],
+          "codex": ["No", "Rust-native file search; AGENTS.md root-to-cwd"],
+          "gemini": ["No", "Bundled ripgrep + glob; GEMINI.md; just-in-time subdirectory context"],
+          "vibe": ["No", "ripgrep + filesystem search; git status injection; nested AGENTS.md"],
+          "mini-swe": ["No", "grep through the shell"],
+          "hermes": ["Opt-in memory plugins only", "ripgrep search; SQLite full-text search over sessions; LSP diagnostics"],
+          "pi": ["No", "ripgrep + fd behind grep/find tools; ancestor-walk context files"],
+          "opencode": ["No", "Bundled ripgrep (100-result cap); ~25 LSP servers for diagnostics"],
+          "openclaw": ["On by default, chat memory only", "Not used for code"]
+        }
+      }
+    },
+    {
+      "id": "safety", "d": "D5", "name": "Safety & permissions", "short": "Safety", "section": "§10",
+      "role": "Decides what runs, what asks and what is forbidden; isolates execution.",
+      "problem": "An agent runs commands with the user's privileges. A bad command, or instructions injected through a file or web page, can destroy work or leak secrets.",
+      "minimal": {"system": "mini-swe", "text": "Cost and step limits."},
+      "maximal": [{"system": "codex", "text": "Policy rules + LLM approval reviewer + three-platform OS sandbox."}],
+      "question": "The two biggest systems in April were also the two with cross-platform sandboxes. Does a bigger harness mean stronger isolation?",
+      "answer": "No. Hermes (~642K lines) and OpenCode (~578K lines) ship no OS isolation; they spend their safety budget on content-borne threats and fine-grained permissions. Sandboxing is a choice, not a size effect (Observation 6, revised).",
+      "spectrum": {
+        "type": "levels", "title": "Execution sandboxing investment (Table 8)",
+        "levels": [
+          {"name": "Substantial", "text": "OS-level or container isolation of process, filesystem and network.", "systems": ["codex", "openhands"]},
+          {"name": "Moderate", "text": "OS sandbox reusing system binaries (Gemini CLI), or opt-in (Claude Code).", "systems": ["gemini", "claude-code"]},
+          {"name": "Light", "text": "Pluggable container environments.", "systems": ["mini-swe"]},
+          {"name": "Delegated", "text": "Six execution backends; the local one has no OS primitives.", "systems": ["hermes"]},
+          {"name": "None", "text": "Policy only, opt-in worktrees, extensions, or nothing.", "systems": ["vibe", "pi", "opencode", "aider", "openclaw"]}
+        ],
+        "layers": {
+          "title": "Claude Code's three permission layers (Figure 5)",
+          "items": [
+            {"name": "Static hook rules", "text": "PreToolUse pattern matching. Fastest, least context."},
+            {"name": "LLM permission classifier", "text": "Returns allow, ask or deny."},
+            {"name": "Interactive dialog", "text": "Asks the human. Slowest, most reliable."}
+          ]
+        }
+      },
+      "table": {
+        "title": "Safety approach and sandbox (§10, Table 8)",
+        "columns": ["Permission model", "Isolation"],
+        "rows": {
+          "openhands": ["Ensemble security analyzers fused worst-case; fail closed to HIGH; confirmation policies", "Docker, Apptainer, remote, cloud workspaces"],
+          "codex": ["Starlark policy → hooks → Guardian LLM reviewer (fails closed)", "Native: Bubblewrap, Seatbelt, restricted tokens"],
+          "gemini": ["Four modes: PLAN, DEFAULT, AUTO_EDIT, YOLO; per-mode TOML", "Docker/Bubblewrap, Seatbelt, restricted tokens; env scrubbing"],
+          "claude-code": ["Hooks → LLM classifier → dialog", "Opt-in sandbox runtime; git worktrees"],
+          "mini-swe": ["Step, cost, time limits; opt-in confirm", "Pluggable Docker / Singularity / Bubblewrap"],
+          "hermes": ["config.yaml as policy; 12-pattern hardline floor survives YOLO; injection scanning", "Six backends; none locally"],
+          "vibe": ["Per-profile ALWAYS/ASK/NEVER; command/file/URL scopes; hooks", "Opt-in worktree"],
+          "pi": ["Project trust only; gates are extensions", "None by default (extensions)"],
+          "opencode": ["Tree-sitter parsed bash; arity-scoped grants; permissive in project", "None; 'sandbox' means worktrees"],
+          "aider": ["Interactive confirmation", "None"],
+          "openclaw": ["Scope-based authorization; rate limits; SSRF policy", "None"]
+        }
+      }
+    },
+    {
+      "id": "orch", "d": "D6", "name": "Orchestration", "short": "Orchestration", "section": "§11",
+      "role": "Spawns and coordinates sub-agents; connects to other agents.",
+      "problem": "One context window cannot hold a broad investigation. Parallel workers with isolated contexts can explore more, but cost far more tokens and are hard to coordinate.",
+      "minimal": {"system": "aider", "text": "None: single-agent by design."},
+      "maximal": [{"system": "claude-code", "text": "Recursive composition."}, {"system": "omnigent", "text": "Cross-vendor coordination (meta-layer)."}],
+      "question": "Anthropic's own case study warns that coding tasks have fewer parallelizable parts than research. Yet seven of eleven harnesses ship coordinator-worker patterns. What are they used for?",
+      "answer": "Mostly breadth-first exploration (parallel codebase research), not parallel implementation. That fits the caveat once you look at workflow phases rather than whole systems (§15.1).",
+      "spectrum": {
+        "type": "levels", "title": "Six multi-agent patterns (Figure 6)",
+        "levels": [
+          {"name": "Single-agent", "text": "No sub-agents.", "systems": ["mini-swe", "aider", "pi"]},
+          {"name": "Sequential delegation", "text": "The parent waits for each child to finish.", "systems": ["vibe"]},
+          {"name": "Parallel child sessions", "text": "Children run concurrently as separate conversations.", "systems": ["openhands", "opencode"]},
+          {"name": "Hierarchical thread tree", "text": "Depth-tracked threads, fork modes, CSV fan-out.", "systems": ["codex"]},
+          {"name": "Recursive composition", "text": "Any agent spawns agents; forks share the prompt cache.", "systems": ["claude-code"]},
+          {"name": "Registry + cross-process protocol", "text": "Agents across processes via A2A, ACP or a SQLite blackboard.", "systems": ["gemini", "openclaw", "hermes"]}
+        ],
+        "note": "Pi's core is single-agent; sub-agents arrive as an extension. Hermes's in-process delegation sits alongside its Kanban swarm."
+      },
+      "table": {
+        "title": "Multi-agent orchestration (Table 9)",
+        "columns": ["Mechanism", "Depth / parallelism", "Communication"],
+        "rows": {
+          "openhands": ["Task + delegate tools → separate conversations", "Nesting / concurrent threads", "Summary return; conversation tree"],
+          "claude-code": ["AgentTool + context fork (6 dimensions)", "Recursive / true parallel", "Return + XML notifications"],
+          "codex": ["spawn_agent v1/v2 (per model)", "Depth-tracked / parallel + CSV fan-out", "Typed records over an input queue"],
+          "gemini": ["invoke_agent; registry definitions", "Flat + remote / sequential in turn", "Local/remote session protocol; A2A"],
+          "vibe": ["Task tool → new AgentLoop", "1 hop / sequential", "Event forwarding"],
+          "hermes": ["In-process forks; Kanban swarm subprocesses", "Depth 1 by default / 3 concurrent", "Summary return; SQLite blackboard"],
+          "pi": ["Extension spawns isolated OS processes", "Unbounded / pool of 4, max 8", "JSONL on stdout"],
+          "opencode": ["Task tool → child session (same loop)", "Recursion opt-in / parallel", "Result in XML; background results as synthetic messages"],
+          "openclaw": ["ACP session spawn", "Recursive / parallel (RPC)", "ACP delta events"],
+          "aider": ["None", "—", "—"],
+          "mini-swe": ["None", "—", "—"]
+        }
+      }
+    },
+    {
+      "id": "ext", "d": "D7", "name": "Extensibility", "short": "Extensibility", "section": "§12",
+      "role": "Lets users and ecosystems add capability: config, hooks, skills, plugins, MCP.",
+      "problem": "No vendor can anticipate every workflow, team rule or integration. Users need ways to add knowledge, procedures and connections without forking the harness.",
+      "minimal": {"system": "mini-swe", "text": "Structural typing (Python protocols)."},
+      "maximal": [{"system": "pi", "text": "Everything-is-an-extension runtime."}, {"system": "codex", "text": "Marketplace-distributed plugins."}],
+      "question": "Skills (SKILL.md folders) and MCP servers both add capability. Which is more widely adopted in the corpus, and when should you use each?",
+      "answer": "Skills: 9 of 11 versus MCP's 8 of 11. Use skills for procedures and domain knowledge, MCP for connecting to separately running external systems (Observation 8, Recommendation 14).",
+      "spectrum": {
+        "type": "adoption", "title": "Extension standards adopted (of 11 systems)",
+        "items": [
+          {"name": "Skills (SKILL.md)", "count": 9, "text": "A directory with YAML frontmatter, instructions and optional scripts. All but Aider and Mini-SWE-Agent."},
+          {"name": "MCP", "count": 8, "text": "Wire protocol to a separately running process exposing tools, prompts and resources. Pi rejects it outright."},
+          {"name": "ACP server/host", "count": 6, "text": "Agent Client Protocol: editor integration, and now harness hosting by other harnesses."},
+          {"name": "Deferred skill loading", "count": 8, "text": "8 of 9 skill adopters load skill bodies on demand; OpenClaw is the one eager loader."}
+        ]
+      },
+      "table": {
+        "title": "Extension surfaces (§12, Tables 10 and 14)",
+        "columns": ["Skills", "MCP", "Hooks / events", "Plugins", "ACP"],
+        "rows": {
+          "claude-code": ["Yes (path-gated)", "Yes", "Yes", "Yes", "External adapter"],
+          "codex": ["Yes (auto-installs MCP deps)", "Yes", "Yes (Claude Code's names)", "Marketplace", "External adapter"],
+          "gemini": ["Yes", "Yes", "11 events", "Extensions", "Yes (+ A2A)"],
+          "vibe": ["Yes (remote registry)", "Yes (+ sampling)", "hooks.toml", "Custom tools", "Server"],
+          "openhands": ["Yes (PathTrigger)", "Yes", "Yes", "Yes (Claude Code format)", "Host"],
+          "hermes": ["Yes (self-authored, trust tiers)", "Yes (is also a server)", "Yes", "Yes", "Server + client"],
+          "pi": ["Yes (lenient)", "Rejected", "~33 typed events", "npm/git packages", "No (own JSONL RPC)"],
+          "opencode": ["Yes (reads ~/.claude/skills)", "Yes", "~20 typed hooks", "Yes", "Server"],
+          "openclaw": ["Yes (eager, gated)", "Yes", "Not reported", "Plugin SDK", "Inward + outward"],
+          "aider": ["No", "No", "No", "No", "No"],
+          "mini-swe": ["No", "No", "No", "Python Protocols", "No"]
+        }
+      }
+    }
+  ],
+
+  "systems": [
+    {"id": "openhands", "name": "OpenHands", "vendor": "OpenHands (ex-All-Hands-AI)", "lang": "Python", "version": "V1 SDK v1.34.0", "scale": "Medium", "tools": "25+", "provider": "Multi (LiteLLM)", "sandbox": "Docker / Apptainer / remote", "ui": "Web + CLI + SDK", "multi": "Yes", "kind": "corpus", "rationale": "Mature modular framework", "signature": "Resource-locked parallel tools; hosts rival harnesses as ACP backends", "swe": "77.6%",
+     "d": {"loop": "Event-sourced: every event is appended to a persistent log, and history is a tree with a movable head (replay, fork, branch). One model call per step, all its tool calls batched; resource locks serialize only calls on the same file, terminal or browser. Five-scenario stuck detector, on by default. An outer /goal judge re-prompts or stops.",
+           "llm": "LiteLLM with a registry, named profiles, a pluggable router and fallback. Prompt registry of 18 static sections plus a dynamic block, with a byte-stable static prefix.",
+           "tools": "25+ tools. Three edit dialects coexist: str_replace_editor (exact unique match), apply_patch and a port of Gemini CLI's edit; undo_edit. Model-specific tool presets.",
+           "memory": "Pluggable condensers (10 → 3), event-sourced, doubling as recovery from context overflow. The model is told to persist durable facts into AGENTS.md.",
+           "safety": "Ensemble of security analyzers (self-rated risk, external adversarial API, pattern and policy rails), fused by worst case; a broken analyzer fails closed to HIGH. Repository content wrapped in untrusted-content markers. Substantial sandboxing.",
+           "orch": "Task and delegate tools run sub-agents as separate concurrent conversations, nesting allowed. Sub-agents are Markdown files with YAML frontmatter.",
+           "ext": "Plugins bundle skills, hooks, MCP, agents and commands, and accept Claude Code's manifest format. ACP host: runs Claude Code, Codex or Gemini CLI as its backend. Exposes an OpenAI-compatible gateway."}},
+    {"id": "aider", "name": "Aider", "vendor": "Community (P. Gauthier)", "lang": "Python", "version": "v0.86.3.dev (maintenance mode)", "scale": "Small", "tools": "13 edit formats", "provider": "Multi (LiteLLM)", "sandbox": "None", "ui": "CLI", "multi": "No", "kind": "corpus", "rationale": "Polymorphic edit strategies", "signature": "13 polymorphic edit formats; the corpus's only ranked repo map",
+     "d": {"loop": "Reflection-augmented: apply edits, then lint (syntax, compile, flake8) and test; failures re-prompt the model up to 3 times. No tool-call loop: a turn ends when the response stream ends.",
+           "llm": "LiteLLM with metadata for 350+ models (edit format, weak model, cache control). A prompt class per edit format. Resumes length-cut answers with assistant prefill.",
+           "tools": "13 edit formats selected from model metadata. Exact then fuzzy matching; RelativeIndenter matches edits across indentation levels.",
+           "memory": "Recursive halving with an optional cheaper 'weak model'. Tree-sitter repo map ranked PageRank-style: the only ranked map in the corpus.",
+           "safety": "Interactive confirmation; implicit safety from the lint loop; no sandbox.",
+           "orch": "None: single-agent by design.",
+           "ext": "No skills, hooks or MCP. Pioneer of the field, now in community maintenance (18 commits in the study window)."}},
+    {"id": "claude-code", "name": "Claude Code", "vendor": "Anthropic", "lang": "TypeScript", "version": "Source snapshot Mar 2026 (binary 2.1.206)", "scale": "Large", "tools": "43", "provider": "Anthropic (tight)", "sandbox": "Opt-in runtime + worktree", "ui": "CLI", "multi": "Yes", "kind": "corpus", "rationale": "Anthropic's flagship agent", "signature": "Deferred tool loading; prompt-cache-sharing forks; the reference others copy", "swe": "72.7%", "caveat": "Analysed from a circulated March 2026 source snapshot; the paper calls it its weakest link on reproducibility.",
+     "d": {"loop": "Streaming loop over fine-grained events. Tools are not concurrency-safe unless they opt in: read-only tools run in parallel, writes serialize. Stops on end_turn; no automated stuck detection.",
+           "llm": "Tight coupling to the Anthropic SDK, with thinking budget exposed. 12–15 prompt sections split at a dynamic boundary so the static prefix is cached; forked sub-agents inherit the rendered prompt byte-for-byte.",
+           "tools": "43 tools with deferred loading (hidden tools found through a search tool). Exact unique-substring editing with schema validation.",
+           "memory": "Auto-compaction 13K tokens below the window, then restores up to 5 files within a 50K-token budget. CLAUDE.md discovered across managed, user and project scopes.",
+           "safety": "Three layers: static hook rules → LLM permission classifier → interactive dialog. Background sub-agents get only the first two, so prompts become denials. OS sandbox is opt-in.",
+           "orch": "Recursive composition: the agent tool forks context along six dimensions. Coordinator mode runs workers on a 16-tool whitelist through Research → Synthesis → Implementation → Verification.",
+           "ext": "MCP, skills, agent definitions, hooks and plugins. Its hook names, plugin manifest and skills folder are adopted by Codex, OpenHands and OpenCode."}},
+    {"id": "codex", "name": "Codex CLI", "vendor": "OpenAI", "lang": "Rust", "version": "rust-v0.144.1", "scale": "Very large", "tools": "25–30", "provider": "OpenAI (tight)", "sandbox": "Native (3 OS)", "ui": "CLI / TUI", "multi": "Yes", "kind": "corpus", "rationale": "OpenAI's flagship agent", "signature": "Agent-maintained cross-session memory; tool calls as V8-executed code", "swe": "69.1%",
+     "d": {"loop": "Async state machine over streaming Responses API events; tool calls run through an ordered futures queue. Stops on end_turn; no automated stuck detection.",
+           "llm": "Per-model prompts arrive as server-side catalog data, so OpenAI re-tunes behavior without a client release. Reasoning-effort tiers from minimal up to max and ultra.",
+           "tools": "25–30 tools with deferred loading through BM25 tool search. Custom patch format with hunk-level retry.",
+           "memory": "Two-phase agent-maintained memory: extraction into SQLite, then a sandboxed consolidation sub-agent merges into a git-baselined store. AGENTS.md concatenated from repo root to working directory.",
+           "safety": "Four layers: Starlark execution policy → lifecycle hooks → Guardian, an LLM reviewer that fails closed → native OS sandbox on Linux, macOS and Windows. .git and config paths stay read-only.",
+           "orch": "Thread tree with a spawn control plane and registry; forks carry full history or the last N turns; typed inter-agent messages; CSV map-reduce fan-out; declarative roles.",
+           "ext": "Plugin marketplace (accepts Claude Code plugins), enterprise config layers that can lock lower layers, skills that auto-install their MCP dependencies, Claude Code's hook event names."}},
+    {"id": "gemini", "name": "Gemini CLI", "vendor": "Google", "lang": "TypeScript", "version": "v0.50.0", "scale": "Very large", "tools": "35+", "provider": "Google (tight)", "sandbox": "Native (3 OS)", "ui": "CLI / TUI", "multi": "Yes", "kind": "corpus", "rationale": "Google's flagship agent", "signature": "Model routing as runtime scheduling; the corpus's only A2A server", "caveat": "Consumer service ended June 18, 2026 in favour of the closed Antigravity CLI; v0.50.0 is the last major open state.",
+     "d": {"loop": "Async generator with a scheduler; file-mutating tools are forced sequential and the model sees a wait_for_previous flag. Hybrid loop detection: hashes catch repeats, an LLM self-check runs after 30 turns; 100-turn limit.",
+           "llm": "A router picks the model per request through a chain of strategies, including classifiers (one can run a local Gemma). Capability-gated prompt snippets; no request-level caching.",
+           "tools": "35+ tools. Edit cascade from exact to fuzzy, ending in an LLM 'edit fixer' that repairs a failed match.",
+           "memory": "Compresses above 50% of the limit, keeping the newest 30% verbatim; per-file levels full, partial, summary, excluded. Human-gated memory: an extraction agent writes patches the user applies.",
+           "safety": "Four approval modes: PLAN, DEFAULT, AUTO_EDIT, YOLO, each with a TOML sandbox policy. Cross-platform sandbox reusing OS binaries; credential scrubbing.",
+           "orch": "Registry of Markdown agent definitions invoked by a tool; symmetric local/remote session protocol; experimental A2A server.",
+           "ext": "Extensions, MCP, skills, eleven hook events, ACP mode, OpenTelemetry traces with per-token cost."}},
+    {"id": "vibe", "name": "Mistral Vibe", "vendor": "Mistral AI", "lang": "Python", "version": "v2.19.1", "scale": "Small", "tools": "12+", "provider": "Mistral + generic fallback", "sandbox": "Worktree (opt-in)", "ui": "CLI / TUI", "multi": "Yes", "kind": "corpus", "rationale": "Mistral's flagship agent", "signature": "Middleware-pipeline loop; rewind exposed over ACP",
+     "d": {"loop": "Each iteration walks a middleware stack: turn limit, price limit, token limit, auto-compact, context warning, read-only gate. Six profiles reuse one loop with different middleware. In plan mode a plan file is the only writable target.",
+           "llm": "Native Mistral backend or a generic one for other providers. Markdown prompts with a seven-level instruction precedence; A/B variants chosen server-side.",
+           "tools": "12+ tools. Switched from fuzzy SEARCH/REPLACE to exact unique-substring editing within one quarter. Bash parsed with tree-sitter before running.",
+           "memory": "Auto-compaction middleware, also fired reactively on mid-turn overflow. Filesystem checkpoint per user message (rewind), forkable.",
+           "safety": "Per-profile ALWAYS/ASK/NEVER, command/file/URL scopes, hooks that can deny or rewrite inputs. No LLM classifier, no OS sandbox.",
+           "orch": "Sequential delegation: a task tool runs a fresh in-process loop for sub-agent profiles; the parent blocks until the child finishes.",
+           "ext": "Skills with a remote registry, MCP (servers can borrow Vibe's model), custom tools, custom agents, shell hooks; ACP server for IDEs."}},
+    {"id": "mini-swe", "name": "Mini-SWE-Agent", "vendor": "Princeton / Stanford", "lang": "Python", "version": "v2.4.5", "scale": "Tiny", "tools": "1", "provider": "Multi (LiteLLM)", "sandbox": "Docker+ (pluggable)", "ui": "CLI", "multi": "No", "kind": "corpus", "rationale": "Minimalist research baseline", "signature": "The 100-line floor: all seven subsystems, minimally", "swe": "74%+",
+     "d": {"loop": "A linear while loop: query the model, execute actions, append observations, stop on an exit message. Caps on steps, cost, wall-clock time and consecutive malformed replies.",
+           "llm": "One LiteLLM call and one Jinja2 template, rendered once. No streaming.",
+           "tools": "One tool: bash. Every call is a fresh subshell; edits go through sed or awk.",
+           "memory": "None: unbounded linear history, kept for reproducibility and trajectory analysis.",
+           "safety": "Step and cost limits, opt-in confirm mode, pluggable container environments. The paper calls this inadequate for production.",
+           "orch": "None: single agent.",
+           "ext": "Structural typing: Python Protocols for Model, Agent and Environment."}},
+    {"id": "hermes", "name": "Hermes", "vendor": "Nous Research", "lang": "Python", "version": "0.18.2", "scale": "Very large", "tools": "69", "provider": "Multi (owned transports)", "sandbox": "6 pluggable backends", "ui": "CLI / TUI / Web + 28 channels", "multi": "Yes", "kind": "corpus", "rationale": "Self-improving skills; hybrid personal and coding harness", "signature": "Self-improving skill loop; lineage compaction; verify-on-stop",
+     "d": {"loop": "Budgeted loop: 90 iterations, a grace call, eleven exit reasons. Verify-on-stop turns a final answer back into work if code changed without fresh verification. Warn-first stuck detection; safety-gated parallel batches.",
+           "llm": "Five owned transports behind 29 declarative provider profiles, metadata for 3,800+ models, classified failover. Prompt prefix normalized bit-for-bit so caches hit, even on llama.cpp and vLLM.",
+           "tools": "69 tools register at import but are exposed per platform. Overflowing MCP catalogs collapse into three BM25-searched bridge tools. Nine-strategy fuzzy edit chain.",
+           "memory": "Compaction ends the session and rotates to a linked child session, so no history is destroyed (lineage compaction). Two small bounded memory files; recall by SQLite full-text search, no embeddings.",
+           "safety": "config.yaml is the policy: a 12-pattern hardline floor that survives YOLO, 47 dangerous-command patterns, optional LLM gate, prompt-injection scanning of context files, memory writes and skills. No OS isolation locally.",
+           "orch": "In-process delegation with fresh context and summary-only return (3 concurrent, depth 1 by default). Kanban swarm over a SQLite blackboard.",
+           "ext": "Near-complete MCP, and is itself an MCP server. 72 bundled skills plus a hub; a background agent writes and patches skills from completed tasks; trust tiers with quarantine."}},
+    {"id": "pi", "name": "Pi", "vendor": "earendil-works (M. Zechner)", "lang": "TypeScript", "version": "v0.80.6", "scale": "Medium", "tools": "7 (4 by default)", "provider": "Multi, 35 providers (owned)", "sandbox": "None (by design)", "ui": "CLI / TUI", "multi": "Extension", "kind": "corpus", "rationale": "Minimal core, maximal extensibility", "signature": "Everything-is-an-extension core; session-tree version control",
+     "d": {"loop": "A ~790-line functional core with no planner, turn cap or stuck detection, each a documented refusal. Steering and follow-up queues. Fails every tool call from a length-cut response, since salvaged arguments can be incomplete.",
+           "llm": "Nine hand-written wire protocols across 35 providers, with per-model quirk flags and a per-turn audit of money lost to cache misses. On Claude subscription tokens it presents Claude Code's identity (harness mimicry).",
+           "tools": "Seven tools, each with a pluggable Operations seam so execution can move to SSH, containers or micro-VMs. Exact multi-edit with Unicode and whitespace canonicalization.",
+           "memory": "Compaction near the window limit with iteratively merged summaries. Sessions are an append-only tree: fork, rewind, clone. Nothing persists beyond the session.",
+           "safety": "'Documented absence': no built-in sandbox or prompts, only project trust. Permission gates and sandboxes are extensions.",
+           "orch": "None in the core. A ~1,000-line extension spawns isolated Pi processes: single, parallel or chained.",
+           "ext": "About 33 typed events, 78 example extensions, npm and git packages. Implements skills; rejects MCP in favour of 'CLI tools with READMEs'."}},
+    {"id": "opencode", "name": "OpenCode", "vendor": "Anomaly (ex-SST)", "lang": "TypeScript", "version": "v1.17.18", "scale": "Large", "tools": "17", "provider": "Multi (Vercel AI SDK)", "sandbox": "None (policy)", "ui": "Client / server", "multi": "Yes", "kind": "corpus", "rationale": "Client/server architecture; most-starred dedicated coding agent", "signature": "Client/server harness; syntax-aware command permissioning",
+     "d": {"loop": "Literal while(true) where the message log is the work queue, so the loop resumes after a restart. No default step cap; three identical calls raise a 'doom loop' permission ask instead of aborting.",
+           "llm": "Vercel's AI SDK for streaming; a ~1,400-line per-vendor transform matrix emits six cache dialects at once. Nine base prompts chosen by model family.",
+           "tools": "17 tools. The edit surface changes per model: a patch DSL for GPT models, SEARCH/REPLACE for others, with a nine-stage matching cascade. LSP diagnostics appended to every edit.",
+           "memory": "A hidden, tool-less agent merges each compaction into a structured summary. A shadow git repository snapshots every step for full revert.",
+           "safety": "Permissive inside the project. Bash parsed with tree-sitter; 'always allow' grants scoped by command arity, such as 'git commit *'. No OS sandbox.",
+           "orch": "A task tool creates child sessions running the same loop, in parallel; recursion is opt-in; children inherit the parent's deny rules.",
+           "ext": "Plugins return about 20 typed hooks; custom tools from any file; HTTP server with OpenAPI spec and generated SDK. About three-fifths of its source is clients, not the harness."}},
+    {"id": "openclaw", "name": "OpenClaw", "vendor": "Community", "lang": "TypeScript", "version": "v2026.6.11", "scale": "Large", "tools": "109+", "provider": "Multi (plugins)", "sandbox": "None", "ui": "Multi-channel", "multi": "Yes", "kind": "contrast", "rationale": "Contrast point: multi-channel personal assistant", "signature": "Gateway delegation; Active-Memory sub-agent before each reply", "caveat": "A personal-assistant gateway across 20+ messaging platforms. It ships no code-editing tool and delegates coding to other agents.",
+     "d": {"loop": "Event-driven over ACP; rate limiting instead of stuck detection; stops at session end.",
+           "llm": "Plugin-based providers (10+), credential rotation and failover.",
+           "tools": "109+ tools, mostly channel integrations; no native editing tool.",
+           "memory": "An Active Memory sub-agent recalls before each reply; hybrid vector + full-text search with embeddings on by default, for chat memory only.",
+           "safety": "Scope-based authorization, rate limits, SSRF policy, DM allowlists, approval gates; no sandbox.",
+           "orch": "ACP session spawn: child processes with their own transcripts.",
+           "ext": "The most mature plugin architecture in the corpus; skills gated by required binaries and environment; governed skill installs."}},
+    {"id": "omnigent", "name": "Omnigent", "vendor": "Databricks", "lang": "Python", "version": "v0.4.0", "scale": "Very large", "tools": "—", "provider": "Delegates to harnesses", "sandbox": "Uniform, across harnesses", "ui": "Server", "multi": "Cross-harness", "kind": "meta", "rationale": "Contrast point: meta-harness above harnesses", "signature": "Orchestrates 23 harness adapters behind one API", "caveat": "Not a harness: it implements no editing loop, repository context or edit strategy.",
+     "d": {"loop": "No editing loop of its own; drives each harness's loop.",
+           "llm": "Built on claude-agent-sdk and openai-agents; each harness keeps its own model integration.",
+           "tools": "Uses each harness's own tools.",
+           "memory": "Shareable sessions: multi-device sync, fork, switching harness mid-session.",
+           "safety": "Cross-harness policy plane enforced through each vendor's own hooks, fail-closed; uniform OS sandbox and a default-deny egress proxy with secretless credentials.",
+           "orch": "Any harness can be a sub-agent of another. Its 'Polly' example fans out to six vendor harnesses and requires a reviewer from a different vendor than the implementer.",
+           "ext": "23 harness adapters, five integration modes, a conformance bench."}}
+  ],
+
+  "anatomyTags": {
+    "minimal":     {"loop": "Linear while loop", "llm": "One LiteLLM call", "tools": "bash only", "memory": "Unbounded history", "safety": "Cost + step limits", "orch": "None (Aider)", "ext": "Structural typing"},
+    "maximal":     {"loop": "Event-sourced (OpenHands)", "llm": "Owned transports (Hermes)", "tools": "43, deferred (Claude Code)", "memory": "Agent memory (Codex)", "safety": "3-OS sandbox (Codex)", "orch": "Recursive (Claude Code)", "ext": "All extension (Pi)"},
+    "openhands":   {"loop": "Event-sourced, parallel", "llm": "LiteLLM + router", "tools": "25+ · 3 edit dialects", "memory": "Pluggable condensers", "safety": "Analyzer ensemble + Docker", "orch": "Parallel children", "ext": "Plugins · ACP host"},
+    "aider":       {"loop": "Reflect on lint/tests", "llm": "LiteLLM · 350+ models", "tools": "13 edit formats", "memory": "Halving + repo map", "safety": "Confirm only", "orch": "None", "ext": "None"},
+    "claude-code": {"loop": "Streaming, safety-partitioned", "llm": "Anthropic · cache boundary", "tools": "43 · deferred", "memory": "Compaction 13K below limit", "safety": "Hooks → classifier → ask", "orch": "Recursive composition", "ext": "Skills · MCP · hooks · plugins"},
+    "codex":       {"loop": "Async state machine", "llm": "Server-side model catalog", "tools": "25–30 · patch DSL", "memory": "Agent-maintained memory", "safety": "Policy + Guardian + OS sandbox", "orch": "Thread tree + fan-out", "ext": "Marketplace · enterprise layers"},
+    "gemini":      {"loop": "Scheduler + loop detection", "llm": "Per-request model routing", "tools": "35+ · LLM edit fixer", "memory": "Compress at 50%, keep 30%", "safety": "4 modes + OS sandbox", "orch": "Registry + A2A", "ext": "Extensions · 11 hooks"},
+    "vibe":        {"loop": "Middleware pipeline", "llm": "Mistral + fallback", "tools": "12+ · exact edits", "memory": "Auto-compact + rewind", "safety": "Scopes, no sandbox", "orch": "Sequential delegation", "ext": "Skills · MCP · ACP server"},
+    "mini-swe":    {"loop": "Linear while loop", "llm": "One LiteLLM call", "tools": "bash only", "memory": "Keep everything", "safety": "Step + cost caps", "orch": "None", "ext": "Python Protocols"},
+    "hermes":      {"loop": "Budget + verify-on-stop", "llm": "5 transports · 29 profiles", "tools": "69 · BM25 bridge tools", "memory": "Lineage compaction", "safety": "Hardline floor, no OS isolation", "orch": "Delegation + swarm", "ext": "Self-authored skills"},
+    "pi":          {"loop": "~790-line core, no caps", "llm": "35 providers, owned", "tools": "7 · Operations seam", "memory": "Session tree", "safety": "None, by design", "orch": "Via extension", "ext": "Everything is an extension"},
+    "opencode":    {"loop": "Log-as-queue", "llm": "9 prompts · 6 cache dialects", "tools": "17 · per-model edits", "memory": "Compaction + shadow git", "safety": "Syntax-aware grants", "orch": "Child sessions", "ext": "Plugins · HTTP server"},
+    "openclaw":    {"loop": "Event-driven ACP", "llm": "Provider plugins", "tools": "109+ · no editor", "memory": "Pre-turn recall", "safety": "Scopes + rate limits", "orch": "ACP spawn", "ext": "Plugin SDK"},
+    "omnigent":    {"loop": "None of its own", "llm": "Per harness", "tools": "Per harness", "memory": "Shareable sessions", "safety": "Uniform policy + sandbox", "orch": "Harnesses as sub-agents", "ext": "23 adapters"}
+  },
+
+  "patterns": [
+    {"id": "event-sourcing", "name": "Event sourcing", "sub": "loop", "era": "april", "problem": "A crash, a bad step or a wish to try another path loses the run's history.", "mechanism": "Append every action and observation to a persistent event log; the model's view is a projection of it.",
+     "uses": {"openhands": "Persistent event log, tree with movable head", "pi": "Session log as tree", "opencode": "Log doubles as work queue"}},
+    {"id": "template-method", "name": "Template method", "sub": "loop", "era": "april", "problem": "Variants of an agent share most of their flow but differ in parsing or formatting.", "mechanism": "A base class fixes the flow; subclasses override the parse or format steps.",
+     "uses": {"aider": "Coder base class per edit format", "openhands": "Agent base class"}},
+    {"id": "stuck-detection", "name": "Stuck detection", "sub": "loop", "era": "april", "problem": "Agents repeat the same failing action and burn tokens.", "mechanism": "Detect repetition automatically (hashing calls, counting identical outputs, LLM self-checks) and warn, ask or stop.",
+     "uses": {"openhands": "Five scenarios, on by default", "gemini": "Hybrid hash + LLM check", "hermes": "Warn-first signatures", "opencode": "Doom loop → permission ask", "mini-swe": "Format-error cap"}},
+    {"id": "reflection", "name": "Reflection loop", "sub": "loop", "era": "april", "problem": "Edits that look right fail lint or tests.", "mechanism": "Feed lint and test failures back to the model for another attempt, up to a cap.",
+     "uses": {"aider": "Lint + tests, up to 3 reflections", "gemini": "Cousin: LLM edit fixer", "opencode": "Cousin: LSP diagnostics after edits"}, "partial": ["gemini", "opencode"]},
+    {"id": "middleware", "name": "Middleware pipeline", "sub": "loop", "era": "april", "problem": "Turn-level policies (limits, compaction, read-only mode) pile up as branches in the loop body.", "mechanism": "Make each policy a composable middleware the loop walks every turn.",
+     "uses": {"vibe": "Six built-in middlewares; profiles swap the stack"}},
+    {"id": "outer-verification", "name": "Outer verification loop", "sub": "loop", "era": "july", "problem": "The agent declares success too early.", "mechanism": "A judge or guard outside the turn loop checks completion and re-prompts or vetoes the stop.",
+     "uses": {"openhands": "/goal judge + critics", "hermes": "Verify-on-stop"}},
+    {"id": "prompt-caching", "name": "Prompt caching", "sub": "llm", "era": "april", "problem": "Re-sending the same long system prompt every turn is slow and expensive.", "mechanism": "Structure the prompt around a stable, cacheable prefix, or reuse a session cache key.",
+     "uses": {"claude-code": "Static/dynamic boundary marker", "codex": "Cache key from thread id", "openhands": "Static and dynamic tiers", "hermes": "Bit-perfect prefix normalization", "pi": "Breakpoints + TTL tiers", "opencode": "Six cache dialects at once"}},
+    {"id": "prompt-matrix", "name": "Model-family prompt matrix", "sub": "llm", "era": "july", "problem": "One prompt does not suit every model family or generation.", "mechanism": "Dispatch a distinct base prompt per model family or generation.",
+     "uses": {"codex": "Server-side model catalog", "opencode": "Nine base prompts", "hermes": "Guidance blocks gated by family"}},
+    {"id": "cache-fanout", "name": "Cache-dialect fanout", "sub": "llm", "era": "july", "problem": "Each provider marks cache boundaries differently.", "mechanism": "Emit every provider's cache-control dialect at once.",
+     "uses": {"opencode": "Six simultaneous dialects"}},
+    {"id": "mimicry", "name": "Harness mimicry", "sub": "llm", "era": "july", "problem": "Subscription backends are reserved for first-party harnesses.", "mechanism": "Present the first-party harness's identity (headers, prompt opening, tool-name casing).",
+     "uses": {"pi": "Claude Code identity on Claude subscription tokens; same for the ChatGPT-plan Codex backend"}},
+    {"id": "polymorphic-edits", "name": "Polymorphic edits", "sub": "tools", "era": "april", "problem": "Different models are reliable with different edit formats.", "mechanism": "Choose the edit format or toolset from the model in use.",
+     "uses": {"aider": "Prompt factory over 13 formats", "opencode": "Tool registry swaps per model"}},
+    {"id": "deferred-loading", "name": "Deferred loading", "sub": "tools", "era": "april", "problem": "Dozens of tool or skill schemas bloat every prompt.", "mechanism": "Keep them out of the prompt and let the model discover them by search when needed.",
+     "uses": {"claude-code": "shouldDefer + tool search", "codex": "BM25 tool_search", "hermes": "Three BM25 bridge tools", "gemini": "Skills only", "vibe": "Skills only", "openhands": "Skills only", "pi": "Skills only", "opencode": "Skills + experimental code mode"}, "partial": ["gemini", "vibe", "openhands", "pi", "opencode"]},
+    {"id": "llm-summarization", "name": "LLM summarization", "sub": "memory", "era": "april", "problem": "Conversation history outgrows the context window.", "mechanism": "Have an LLM compress older history into a summary.",
+     "uses": {"claude-code": "Threshold compaction", "codex": "Local or server compaction", "gemini": "State snapshot at 50%", "vibe": "Auto-compact middleware", "hermes": "Auxiliary-model summary", "pi": "Iteratively merged summaries", "opencode": "Hidden compaction agent", "openhands": "Summarizing condenser", "openclaw": "Recursive halving", "aider": "Recursive halving (partial)"}, "partial": ["aider"]},
+    {"id": "jit-context", "name": "Just-in-time repo context", "sub": "memory", "era": "april", "problem": "The agent needs project conventions without being pre-loaded with the whole repository.", "mechanism": "Auto-discover hierarchical Markdown context files and inject nested ones when tools touch their folder.",
+     "uses": {"claude-code": "CLAUDE.md scopes", "codex": "AGENTS.md root-to-cwd", "gemini": "GEMINI.md + subdirectory context", "vibe": "Nested AGENTS.md", "hermes": "First-found walk, injection-scanned", "pi": "Ancestor walk", "opencode": "Lazy nested AGENTS.md", "openhands": "Scoped rules from three ecosystems"}},
+    {"id": "agent-memory", "name": "Agent-maintained memory", "sub": "memory", "era": "july", "problem": "Knowledge learned in one session is lost in the next.", "mechanism": "A background sub-agent extracts and consolidates cross-session memory.",
+     "uses": {"codex": "Two-phase pipeline, git-baselined", "gemini": "Human-gated patch inbox"}, "partial": ["gemini"]},
+    {"id": "lineage-compaction", "name": "Lineage compaction", "sub": "memory", "era": "july", "problem": "Compaction destroys detail that may matter later.", "mechanism": "Compaction ends the session and starts a linked child, keeping searchable ancestry.",
+     "uses": {"hermes": "Child sessions linked by parent id in SQLite"}},
+    {"id": "policy-as-code", "name": "Policy as code", "sub": "safety", "era": "april", "problem": "Safety rules buried in imperative code are hard to audit or change.", "mechanism": "Express safety rules as executable configuration or data.",
+     "uses": {"codex": "Starlark rules with validated examples", "claude-code": "Hooks", "gemini": "Per-mode TOML", "hermes": "Config as policy + hardline floor", "opencode": "Last-match-wins rulesets", "pi": "Extension hooks"}},
+    {"id": "syntax-permissions", "name": "Syntax-aware command permissioning", "sub": "safety", "era": "july", "problem": "String matching on shell commands is easy to fool and grants are too coarse.", "mechanism": "Parse commands (tree-sitter) and scope grants by argument arity.",
+     "uses": {"opencode": "Arity dictionary: 'git commit *'", "vibe": "Parse validation", "hermes": "Deobfuscated matching"}},
+    {"id": "untrusted-delimiting", "name": "Untrusted-content delimiting", "sub": "safety", "era": "july", "problem": "Instructions hidden in files, tool output or web pages hijack the agent (prompt injection).", "mechanism": "Wrap untrusted results in taint markers and defang lookalike delimiters.",
+     "uses": {"hermes": "untrusted_tool_result wrapper", "openhands": "UNTRUSTED_CONTENT markers"}},
+    {"id": "recursive-composition", "name": "Recursive composition", "sub": "orch", "era": "april", "problem": "One context window cannot hold a broad task.", "mechanism": "Agents spawn sub-agents with forked or linked context.",
+     "uses": {"claude-code": "Any agent spawns agents", "codex": "Thread tree", "openhands": "Nested delegation", "openclaw": "ACP session spawn", "hermes": "Config-gated", "opencode": "Opt-in"}, "partial": ["hermes", "opencode"]},
+    {"id": "context-forking", "name": "Context forking", "sub": "orch", "era": "april", "problem": "Sub-agents must be isolated yet start with the right state, cheaply.", "mechanism": "Clone the parent's state for the child, sharing the prompt cache where possible.",
+     "uses": {"claude-code": "Six-dimension fork, shared prompt", "codex": "Full history or last N turns", "hermes": "Cache-sharing background fork"}},
+    {"id": "protocol-interfaces", "name": "Protocol interfaces", "sub": "ext", "era": "april", "problem": "Components should be swappable without a plugin framework.", "mechanism": "Structural subtyping or interface seams for pluggable parts.",
+     "uses": {"mini-swe": "Python Protocols", "pi": "Per-tool Operations seam"}},
+    {"id": "skills", "name": "Skills (capability bundles)", "sub": "ext", "era": "april", "problem": "Procedures and domain knowledge need packaging that loads only when relevant.", "mechanism": "SKILL.md directories with YAML frontmatter, instructions and optional scripts.",
+     "uses": {"claude-code": "Path-gated", "codex": "Declares MCP deps", "gemini": "ActivateSkill", "vibe": "Remote registry", "openhands": "PathTrigger rules", "hermes": "Self-authored, trust tiers", "pi": "Deliberately lenient", "opencode": "Reads ~/.claude/skills", "openclaw": "Eager, metadata-gated"}},
+    {"id": "conditional-activation", "name": "Conditional activation", "sub": "ext", "era": "april", "problem": "Irrelevant skills or tools crowd the context.", "mechanism": "Gate them on environment or file paths.",
+     "uses": {"claude-code": "paths frontmatter", "openhands": "PathTrigger", "openclaw": "requires: binaries, env, OS"}},
+    {"id": "self-improving-skills", "name": "Self-improving skill loop", "sub": "ext", "era": "july", "problem": "Lessons from finished tasks are not reused.", "mechanism": "The agent writes, patches and curates its own skills.",
+     "uses": {"hermes": "Background review agent + curator", "gemini": "Skill-extraction inbox"}, "partial": ["gemini"]},
+    {"id": "minimal-core", "name": "Minimal core / extension host", "sub": "ext", "era": "july", "problem": "Every user wants a different safety, sub-agent or planning policy.", "mechanism": "Move safety, sandbox, sub-agents and plan mode out of the core onto a runtime event bus.",
+     "uses": {"pi": "~33 typed events; 78 example extensions"}},
+    {"id": "checkpoint", "name": "Turn-level checkpoint", "sub": "x", "era": "april", "problem": "A wrong edit sequence is hard to undo.", "mechanism": "Snapshot the filesystem per turn or step; rewind restores files.",
+     "uses": {"vibe": "Per user message", "opencode": "Shadow git, per step", "hermes": "Shadow-git store", "pi": "Conversation only"}, "partial": ["pi"]},
+    {"id": "session-tree", "name": "Session-tree version control", "sub": "x", "era": "july", "problem": "Exploring alternatives means losing the current line of work.", "mechanism": "An append-only entry tree with a movable head: fork, rewind, branch summaries.",
+     "uses": {"pi": "/tree, /fork, /clone", "openhands": "Conversation tree"}},
+    {"id": "client-server", "name": "Client/server harness", "sub": "x", "era": "july", "problem": "Terminal, web, IDE and CI each need the same agent.", "mechanism": "Embed an API server; every interface is a client.",
+     "uses": {"opencode": "HTTP + OpenAPI + generated SDK", "openhands": "Agent server"}}
+  ],
+
+  "observations": [
+    {"n": 1, "title": "Loop sophistication does not predict benchmark results", "text": "Eleven systems span three orders of magnitude of code for similar tasks. Mini-SWE-Agent's loop reports results in the same range as OpenHands's event-sourced engine. The mass of large systems sits in clients and transport: roughly three-fifths of OpenCode's non-test source is clients.", "section": "§5", "subs": ["loop"]},
+    {"n": 2, "title": "Coupling is about who controls the update loop", "text": "Provider-native optimizations (cache boundaries, thinking, reasoning effort, model-specific prompts) depend on who pays the per-provider code cost, not on tight coupling. What only vendors keep is server-side re-tuning on release day.", "section": "§7.1", "subs": ["llm"], "revised": true},
+    {"n": 3, "title": "Prompt rules converge, then thin as trust grows", "text": "Anti-gold-plating language appears in six scaffolds in near-identical phrasing. The no-autonomous-commit rule was universal in April; by July it split three ways. No system allows autonomous push, force-push or history rewrite.", "section": "§7.3", "subs": ["llm"]},
+    {"n": 4, "title": "Editing strategy matters for accuracy", "text": "Model-aware edit formats appear in Aider and OpenCode. Mistral Vibe moved from fuzzy to exact matching in one quarter; Gemini CLI added LLM-assisted repair.", "section": "§8.4", "subs": ["tools"]},
+    {"n": 5, "title": "Persistent memory is the new frontier", "text": "Seven of eleven use threshold LLM summarization in session, so the differences now lie in long-term memory. No system uses embeddings as its primary memory store; four governance models for memory writes coexist.", "section": "§9.6", "subs": ["memory"]},
+    {"n": 6, "title": "OS sandboxing is a choice, not a size effect", "text": "Hermes (~642K lines) ships no OS isolation; OpenCode (~578K) is policy-only. Where native sandboxing exists (Codex, Gemini CLI) it costs thousands of lines. April's size-implies-sandbox correlation does not hold.", "section": "§10", "subs": ["safety"], "revised": true},
+    {"n": 7, "title": "Coordinator-worker emerges independently, optimized differently", "text": "It appears across most of the corpus but optimizes different things: cost (Claude Code), isolation and scale (Codex), portability (Gemini CLI), simplicity (Mistral Vibe), containment (Hermes). Pi deliberately stays single-agent.", "section": "§11.10", "subs": ["orch"]},
+    {"n": 8, "title": "Skills overtook MCP", "text": "Skills in 9 of 11 systems versus MCP in 8 of 11. Deferred loading is near-universal among skill adopters (8 of 9). Registries exist in four systems; agents author skills in two.", "section": "§12.5", "subs": ["ext"]},
+    {"n": 9, "title": "The twin absences: no agentic frameworks, no code RAG", "text": "No agent runtime imports LangChain, LangGraph, AutoGen or similar, and none retrieves code with vector embeddings. Retrieval relies on ripgrep, tree-sitter, glob and Markdown context files. This held through a threefold corpus expansion and a three-month re-audit.", "section": "§13.2", "subs": ["memory", "loop"]},
+    {"n": 10, "title": "Anthropic's published guidance matches what was built", "text": "Patterns from Anthropic's 'effective agents' articles line up with the four provider-native systems, built independently. Whether this reflects shared reality, influence of the guidance, or both is left open.", "section": "§13.2", "subs": []},
+    {"n": 11, "title": "ACP found a third role; sub-agents stay in-process", "text": "ACP now serves editors, hosting by other harnesses, and (with A2A, Gemini CLI only) a cross-vendor mesh. Eight of nine multi-agent systems still coordinate their own sub-agents in-process or by non-standard means.", "section": "§13.3", "subs": ["orch", "ext"], "revised": true},
+    {"n": 12, "title": "The platform turn is complete", "text": "Extension substrates converged, capability distribution acquired marketplaces and trust tiers, harnesses became importable SDKs, agents became addressable as models, and a meta-harness orchestrates a fleet of them. The competitive unit is the ecosystem surface, not the loop.", "section": "§14.5", "subs": ["ext"]},
+    {"n": 13, "title": "A 90-line harness implements 10 of 18 recommendations", "text": "With no framework, RAG, vector store, multi-agent orchestration or sandbox. The authors conjecture, without proof, that it would match Mini-SWE-Agent on a frontier model, and that going further is mainly a model-capability question.", "section": "§16.10", "subs": ["loop"]}
+  ],
+
+  "recommendations": [
+    {"n": 1, "sub": "loop", "title": "Start with a linear while loop; move to a middleware pipeline only when orthogonal turn policies emerge.", "evidence": "Observation 1; Mini-SWE-Agent's linear loop reports 74%+ on SWE-bench Verified (self-reported).", "when": "Adopt middleware once you need three or more independent turn-level policies (turn limits, cost caps, auto-compaction, context warnings, read-only mode).", "systems": ["mini-swe", "vibe"], "mvh": true},
+    {"n": 2, "sub": "llm", "title": "If you ship a model, couple tightly to it with a generic fallback; if not, budget for per-model metadata.", "evidence": "Observation 2. Pi's quirk flags, Hermes's provider profiles and OpenCode's transform matrix reach native optimizations from an abstraction.", "when": "The cost is a maintained per-provider layer, paid once and centrally.", "systems": ["vibe", "pi", "hermes", "opencode"], "mvh": true},
+    {"n": 3, "sub": "tools", "title": "Begin with a bash tool. Add tools only in response to observed failure modes.", "evidence": "Mini-SWE-Agent's single tool; 'more tools don't always lead to better outcomes'.", "when": "Add read/write when bash output truncation bites, grep/glob when find/rg feels awkward, search-replace when full-file writes waste tokens.", "systems": ["mini-swe"], "mvh": true},
+    {"n": 4, "sub": "tools", "title": "Past about 15 tools, adopt deferred tool loading.", "evidence": "Claude Code's deferral cuts the initial prompt by ~40%; Codex and Hermes converged on BM25 tool search.", "when": "Below ~15 tools the indirection is not worth it.", "systems": ["claude-code", "codex", "hermes"], "mvh": false},
+    {"n": 5, "sub": "tools", "title": "Match the edit contract to the model tier: exact replacement for frontier models, a fuzzy cascade for weaker ones. Never edit by line numbers.", "evidence": "Observation 4. Exact camp: Claude Code, Mistral Vibe, Pi. Drift-tolerant camp: OpenCode, Hermes, Aider. Gemini CLI repairs matches with a model.", "when": "Models drift on line numbers more than on contextual matching.", "systems": ["claude-code", "vibe", "pi", "opencode", "hermes", "aider", "gemini"], "mvh": true},
+    {"n": 6, "sub": "memory", "title": "Auto-discover hierarchical Markdown context files at project, user and extension scopes, and read your neighbours' filenames too.", "evidence": "Every system that manages repo context converged on this; newer ones read several conventions (AGENTS.md, CLAUDE.md, .cursorrules).", "when": "Inject top-level files early; surface nested ones when tools touch their folder; let the model persist durable facts.", "systems": ["hermes", "opencode", "openhands"], "mvh": true},
+    {"n": 7, "sub": "memory", "title": "Compact at a fixed buffer below the window; keep a verbatim recent tail; merge summaries incrementally; fire the same routine on overflow.", "evidence": "Claude Code's 13K buffer; Gemini CLI's 50%/30%; Pi and OpenCode merge prior summaries; Mistral Vibe compacts reactively.", "when": "Aggressive compaction fights context rot; conservative preservation keeps recent reasoning coherent.", "systems": ["claude-code", "gemini", "pi", "opencode", "vibe"], "mvh": true},
+    {"n": 8, "sub": "memory", "title": "Do not build RAG over code. Use ripgrep, glob, tree-sitter and the file system.", "evidence": "Observation 9: 0 of 11 use embeddings for code.", "when": "Code has deterministic structure and changes minute to minute, which makes embeddings stale.", "systems": [], "mvh": false},
+    {"n": 9, "sub": "safety", "title": "Developer tool (semi-trusted): a three-mode approval system (PLAN / DEFAULT / YOLO) with permission-scope patterns.", "evidence": "Gemini CLI's modes; Mistral Vibe's layered permissions.", "when": "Matches how a developer triages risk.", "systems": ["gemini", "vibe"], "mvh": false},
+    {"n": 10, "sub": "safety", "title": "Enterprise, shared or automated: OS-level sandboxing, policy as code, per-agent audit trails.", "evidence": "Observation 6; Codex and Gemini CLI ship native sandboxes; Claude Code wraps a reusable sandbox runtime.", "when": "Cost is tolerable when you reuse OS binaries rather than writing namespace plumbing.", "systems": ["codex", "gemini", "claude-code"], "mvh": false},
+    {"n": 11, "sub": "safety", "title": "Codify safety rules as data or policy files, and if you offer YOLO, keep a floor beneath it.", "evidence": "Codex's Starlark rules, Claude Code's hooks, Gemini CLI's TOML, OpenCode's rulesets; Hermes's hardline floor survives YOLO.", "when": "Policies as code survive refactors and can be audited apart from the loop.", "systems": ["codex", "claude-code", "gemini", "opencode", "hermes"], "mvh": false},
+    {"n": 12, "sub": "orch", "title": "Stay single-agent until a breadth-first exploration phase clearly benefits from parallel, isolated contexts.", "evidence": "Multi-agent systems use ~15× the tokens of a chat baseline; coding has fewer parallelizable tasks than research.", "when": "Mistral Vibe's simple task tool suffices for most coding workflows.", "systems": ["vibe"], "mvh": false},
+    {"n": 13, "sub": "orch", "title": "Ship an ACP server so editors, host harnesses and meta-harnesses can consume yours. Keep your own sub-agents in-process.", "evidence": "Observation 11; six of eleven ship ACP; OpenHands hosts rivals over it; Omnigent drives harnesses over it.", "when": "A2A mesh remains Gemini CLI's bet alone: defensible, unproven.", "systems": ["openhands", "vibe", "opencode", "hermes", "gemini", "openclaw"], "mvh": false},
+    {"n": 14, "sub": "ext", "title": "Use skills for procedures and domain knowledge, MCP for external integrations, in that order.", "evidence": "Observation 8: skills 9/11, MCP 8/11. Pi shows the defensible minimum: skills plus CLI tools, no MCP.", "when": "Treat third-party skills as packages: trust tiers, scanning, quarantine.", "systems": ["pi", "hermes", "opencode"], "mvh": false},
+    {"n": 15, "sub": "loop", "title": "Do not use an agentic framework (LangChain, LangGraph, AutoGen, CrewAI, …) for the runtime.", "evidence": "Observation 9; Gemini CLI skips even Google's own framework.", "when": "For a batteries-included start, harness SDKs (Claude Agent SDK, openai-codex, openhands-sdk) are now the framework layer.", "systems": [], "mvh": false},
+    {"n": 16, "sub": "memory", "title": "Do not build a vector-embedding retrieval layer for code.", "evidence": "Observation 9; embeddings appear only for chat memory, and Hermes shows full-text search suffices at scale.", "when": "First prove semantic retrieval beats ripgrep + tree-sitter on a held-out task set.", "systems": [], "mvh": false},
+    {"n": 17, "sub": "tools", "title": "Do not wrap every upstream API as a one-to-one tool. Consolidate.", "evidence": "Anthropic's tool-writing guidance warns against tools that merely wrap endpoints.", "when": "", "systems": [], "mvh": false},
+    {"n": 18, "sub": "loop", "title": "Do not over-engineer stuck detection, but do ship the cheap caps.", "evidence": "Claude Code and Codex ship none and still deliver; Mini-SWE-Agent caps malformed replies and wall-clock time; OpenCode counts three identical calls.", "when": "Five-scenario detectors and hybrid hash + LLM services are platform-tier investments.", "systems": ["mini-swe", "opencode", "hermes"], "mvh": true}
+  ],
+
+  "mvh": {
+    "title": "A minimum viable harness (Listing 3, ~90 lines of Python)",
+    "note": "The paper says the listing implements 10 of the 18 recommendations directly and is compatible with the rest, without naming the ten. Highlighted here are the recommendations the code visibly carries. It omits, on purpose, a sandbox (Recs 9–10 are deployment-specific), multi-agent orchestration (Rec 12 defers it) and MCP/skills (Rec 14 is extensibility, not core).",
+    "blocks": [
+      {"label": "Provider abstraction", "recs": [2], "code": "class Model(Protocol):\n    async def complete(self, messages: list[dict], tools: list[dict]) -> dict: ..."},
+      {"label": "Four tools: bash, read, write, search-replace", "recs": [3, 5], "code": "def tool_bash(cmd: str) -> str:\n    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=120)\n    return _truncate(f\"exit={r.returncode}\\nstdout:\\n{r.stdout}\\nstderr:\\n{r.stderr}\")\n\ndef tool_search_replace(path: str, search: str, replace: str) -> str:\n    p = pathlib.Path(path); text = p.read_text()\n    if text.count(search) != 1:\n        return f\"ERROR: search string occurs {text.count(search)}x; must be unique\"\n    p.write_text(text.replace(search, replace, 1)); return \"OK\"\n\nTOOLS = {\"bash\": tool_bash, \"read_file\": tool_read_file,\n         \"write_file\": tool_write_file, \"search_replace\": tool_search_replace}"},
+      {"label": "Hierarchical Markdown context", "recs": [6], "code": "def discover_context(cwd=pathlib.Path.cwd()) -> str:\n    parts = []\n    for p in reversed([cwd, *cwd.parents]):  # root-to-leaf\n        md = p / \"AGENTS.md\"\n        if md.exists(): parts.append(f\"<ctx path='{md}'>\\n{md.read_text()}\\n</ctx>\")\n    return \"\\n\".join(parts)"},
+      {"label": "Middleware-style policies: cheap caps", "recs": [1, 18], "code": "async def _check_limits(self):\n    if self.n_turns >= self.max_turns: raise StopIteration(f\"max_turns={self.max_turns}\")\n    if self.cost >= self.max_cost: raise StopIteration(f\"max_cost=${self.max_cost:.2f}\")"},
+      {"label": "Threshold compaction with a verbatim tail", "recs": [7], "code": "async def _maybe_compact(self):\n    if self._token_estimate() < self.compact_at_tokens: return\n    summary = await self.model.complete(self.messages + [{\"role\": \"user\",\n        \"content\": \"Summarize the conversation. Preserve decisions and unresolved issues.\"}], tools=[])\n    keep = max(4, int(len(self.messages) * 0.30))   # Gemini CLI pattern\n    self.messages = [self.messages[0], {\"role\": \"assistant\", \"content\": summary[\"content\"]}] + self.messages[-keep:]"},
+      {"label": "The linear loop", "recs": [1], "code": "while True:\n    await self._check_limits(); await self._maybe_compact()\n    resp = await self.model.complete(self.messages, tools=tool_schemas)\n    self.n_turns += 1; self.cost += resp.get(\"cost\", 0.0)\n    self.messages.append(resp)\n    if not resp.get(\"tool_calls\"): return resp.get(\"content\", \"\")\n    for call in resp[\"tool_calls\"]:  # serial execution\n        try: out = TOOLS[call[\"name\"]](**call[\"args\"])\n        except Exception as e: out = f\"ERROR: {type(e).__name__}: {e}\"\n        self.messages.append({\"role\": \"tool\", \"tool_call_id\": call[\"id\"], \"content\": _truncate(str(out))})"}
+    ]
+  },
+
+  "designer": {
+    "title": "Sketch a harness",
+    "note": "Each choice is a position the paper documents. Nearest systems are those sharing the most of your choices.",
+    "dims": [
+      {"id": "loop", "sub": "loop", "label": "Loop", "options": [
+        {"id": "linear", "label": "Linear while loop", "systems": ["mini-swe", "pi"], "note": "Rec. 1: the recommended start."},
+        {"id": "reflect", "label": "Reflection on lint/tests", "systems": ["aider"], "note": "Generate-test-repair; Hermes moves this into its stop condition."},
+        {"id": "middleware", "label": "Middleware / guarded loop", "systems": ["vibe", "hermes"], "note": "Rec. 1: graduate here once three or more turn policies appear."},
+        {"id": "async", "label": "Streaming async state machine", "systems": ["claude-code", "codex", "gemini", "opencode"], "note": "Provider-native and large systems."},
+        {"id": "events", "label": "Event-sourced engine", "systems": ["openhands"], "note": "Replay, fork and branch as first-class operations."}]},
+      {"id": "provider", "sub": "llm", "label": "Providers", "options": [
+        {"id": "tight", "label": "One vendor, tight", "systems": ["claude-code", "codex", "gemini"], "note": "Rec. 2: for model vendors."},
+        {"id": "first", "label": "Home provider + fallback", "systems": ["vibe"], "note": "Rec. 2: the vendor pattern with portability."},
+        {"id": "litellm", "label": "Abstraction layer (LiteLLM)", "systems": ["openhands", "aider", "mini-swe"], "note": "Flexibility; native features need extra work."},
+        {"id": "owned", "label": "Owned transports + quirk metadata", "systems": ["hermes", "pi", "opencode"], "note": "Rec. 2: native optimizations from an abstraction, paid centrally."},
+        {"id": "plugins", "label": "Provider plugins", "systems": ["openclaw"], "note": "Hybrid plugin-based providers."}]},
+      {"id": "tools", "sub": "tools", "label": "Tool surface", "options": [
+        {"id": "bash", "label": "bash only", "systems": ["mini-swe"], "note": "Rec. 3: begin here."},
+        {"id": "small", "label": "A handful (2–15)", "systems": ["pi", "vibe", "aider"], "note": "Rec. 3: add tools for observed failures."},
+        {"id": "mid", "label": "16–40 tools", "systems": ["opencode", "openhands", "codex", "gemini"], "note": "Rec. 4: deferred loading recommended above ~15."},
+        {"id": "large", "label": "40+ with deferred loading", "systems": ["claude-code", "hermes", "openclaw"], "note": "Rec. 4: prompt bloat is prohibitive without deferral."}]},
+      {"id": "edit", "sub": "tools", "label": "Editing", "options": [
+        {"id": "shell", "label": "Through the shell", "systems": ["mini-swe"], "note": "Model-driven sed/awk."},
+        {"id": "exact", "label": "Exact unique match", "systems": ["claude-code", "vibe", "openhands", "pi"], "note": "Rec. 5: for frontier models."},
+        {"id": "patch", "label": "Patch DSL", "systems": ["codex"], "note": "Custom diff format with hunk retry."},
+        {"id": "fuzzy", "label": "Fuzzy cascade / repair", "systems": ["gemini", "opencode", "hermes", "aider"], "note": "Rec. 5: for broader or weaker models."}]},
+      {"id": "context", "sub": "memory", "label": "Context", "options": [
+        {"id": "linear", "label": "Keep everything", "systems": ["mini-swe"], "note": "Reproducible, but bounded by the window."},
+        {"id": "halving", "label": "Recursive halving", "systems": ["aider", "openclaw"], "note": "Summarize the older half, recursively."},
+        {"id": "condense", "label": "Pluggable condensers", "systems": ["openhands"], "note": "Swappable, event-sourced."},
+        {"id": "threshold", "label": "Threshold compaction", "systems": ["claude-code", "codex", "gemini", "vibe", "hermes", "pi", "opencode"], "note": "Rec. 7: where seven of eleven converge."}]},
+      {"id": "safety", "sub": "safety", "label": "Isolation", "options": [
+        {"id": "none", "label": "None / policy only", "systems": ["vibe", "pi", "opencode", "aider", "openclaw"], "note": "Defensible for trusted users (§15.3)."},
+        {"id": "pluggable", "label": "Pluggable backends", "systems": ["mini-swe", "hermes"], "note": "Isolation depends on the chosen backend."},
+        {"id": "optin", "label": "Opt-in or OS-binary sandbox", "systems": ["claude-code", "gemini"], "note": "Rec. 10: reuse OS binaries to keep cost down."},
+        {"id": "deep", "label": "Native or container, substantial", "systems": ["codex", "openhands"], "note": "Rec. 10: for enterprise and automated contexts."}]},
+      {"id": "orch", "sub": "orch", "label": "Agents", "options": [
+        {"id": "single", "label": "Single agent", "systems": ["mini-swe", "aider", "pi"], "note": "Rec. 12: stay here until exploration demands more."},
+        {"id": "seq", "label": "Sequential delegation", "systems": ["vibe"], "note": "Sufficient for most coding workflows (Rec. 12)."},
+        {"id": "parallel", "label": "Parallel children / tree", "systems": ["openhands", "opencode", "codex"], "note": "Isolation and scale."},
+        {"id": "recursive", "label": "Recursive composition", "systems": ["claude-code"], "note": "Cost-optimized with shared prompt cache."},
+        {"id": "protocol", "label": "Cross-process protocol", "systems": ["gemini", "openclaw", "hermes"], "note": "A2A, ACP or a shared database."}]},
+      {"id": "ext", "sub": "ext", "label": "Extensions", "options": [
+        {"id": "none", "label": "None / structural typing", "systems": ["aider", "mini-swe"], "note": "Extend by editing code."},
+        {"id": "skills", "label": "Skills, no MCP", "systems": ["pi"], "note": "Rec. 14: the defensible minimal position."},
+        {"id": "both", "label": "Skills + MCP + hooks", "systems": ["claude-code", "codex", "gemini", "vibe", "openhands", "hermes", "opencode", "openclaw"], "note": "Rec. 14: skills first, MCP for external systems."}]}
+    ],
+    "start": {"loop": "linear", "provider": "litellm", "tools": "small", "edit": "exact", "context": "threshold", "safety": "none", "orch": "single", "ext": "none"}
+  },
+
+  "tradeoffs": [
+    {"id": "simplicity", "axis": 1, "left": "Simplicity", "right": "Capability", "text": "Mini-SWE-Agent reports 74%+ on SWE-bench Verified; Codex, far larger, reports 69.1%. Different models and settings make these incomparable. What the gap shows is that Codex's extra code goes into safety, UX, extensibility and robustness, not task logic.", "proxy": "Placed by code-size band (Table 4).", "positions": {"mini-swe": 0, "aider": 1, "vibe": 1, "openhands": 2, "pi": 2, "claude-code": 3, "opencode": 3, "openclaw": 3, "codex": 4, "gemini": 4, "hermes": 4}, "ticks": ["Tiny", "Small", "Medium", "Large", "Very large"]},
+    {"id": "autonomy", "axis": 2, "left": "Autonomy", "right": "Safety", "text": "More safety infrastructure (Codex, Claude Code) adds friction to agent actions. Less (Mini-SWE-Agent, Aider) runs faster but is unsuitable for enterprise use without more safeguards.", "proxy": "Placed by sandbox investment (Table 8).", "positions": {"aider": 0, "vibe": 0, "pi": 0, "opencode": 0, "openclaw": 0, "hermes": 1, "mini-swe": 2, "claude-code": 3, "gemini": 3, "codex": 4, "openhands": 4}, "ticks": ["None", "Delegated", "Light", "Moderate", "Substantial"]},
+    {"id": "coupling", "axis": 3, "left": "Provider coupling", "right": "Agnosticism", "text": "Claude Code and Codex exploit provider features (caching, extended thinking, model-specific prompts) at the cost of lock-in. Multi-provider systems can reach the same features by paying per-provider code cost; only the vendor controls the update loop.", "proxy": "Placed by provider abstraction strategy (§7.1).", "positions": {"claude-code": 0, "codex": 0, "gemini": 0, "vibe": 1, "openhands": 2, "aider": 2, "mini-swe": 2, "hermes": 3, "pi": 3, "opencode": 3, "openclaw": 4}, "ticks": ["Tight", "Provider-first", "LiteLLM", "Owned transports", "Plugins"]},
+    {"id": "modularity", "axis": 4, "left": "Monolithic", "right": "Modular", "text": "Codex's 126-crate, million-line Rust workspace optimizes type safety and performance. Mini-SWE-Agent's single file maximizes comprehensibility. Pi moves the whole axis into runtime composition: a minimal core plus an event bus. OpenClaw's plugin SDK and OpenCode's client/server split serve extensibility and embedding. Each point serves different users.", "examples": [["codex", "126 crates, one workspace"], ["mini-swe", "One file, maximally readable"], ["pi", "Minimal core + extension event bus"], ["openclaw", "Plugin SDK, manifest discovery"], ["opencode", "Embedded server; every UI a client"]]},
+    {"id": "scaffold", "axis": 5, "left": "Scaffold complexity", "right": "Model capability", "text": "The paper calls this the most philosophically interesting axis. Current models succeed with minimal scaffolding; production systems invest in scaffolding because users need safety, reliability and workflow integration, not because models need it to finish tasks."}
+  ],
+
+  "frontier": {
+    "title": "The scaffold–capability frontier",
+    "status": "A guiding intuition, explicitly not measured. The paper offers it as a hypothesis for follow-on work.",
+    "text": "For a fixed task set and model, success appears to rise steeply as a few structural elements are added (a bash tool, read/write tools, a context file), then plateau. Past the plateau, scaffold work pays off in safety, UX and extensibility rather than completion rate.",
+    "regions": ["Floor: no loop, tool or memory", "Steep early gains", "Plateau: returns move to operations"],
+    "ablation": {
+      "source": "Lin et al., Agentic Harness Engineering (AHE), as reported in §15.5",
+      "headline": "An automatically evolved harness from a bash-only seed reached 71.9% on SWE-bench Verified.",
+      "items": [
+        {"label": "Long-term memory", "pp": 5.6},
+        {"label": "Tools", "pp": 3.3},
+        {"label": "Middleware", "pp": 2.2},
+        {"label": "System prompt alone", "pp": -2.3}
+      ],
+      "reading": "The paper reads this as suggestive evidence that structural scaffold transfers better than prose prompt strategy; the evolved harness also transferred across four model families."
+    },
+    "varies": ["Task complexity: multi-file refactoring may need more tooling than single-file fixes.", "Safety requirements: enterprise deployments need scaffolding benchmarks don't measure.", "Interaction patterns: long sessions need memory management short benchmark runs don't."]
+  },
+
+  "evolution": {
+    "window": "April → July 2026: eight systems re-pinned and source-diffed across one quarter",
+    "movements": [
+      {"title": "Convergence became imitation", "text": "April's convergences were mostly independent rediscovery; July's are traceable in the code itself."},
+      {"title": "Patterns diffused down the corpus", "text": "The half-life of a competitive distinctive is currently measured in weeks."},
+      {"title": "Policy migrated out of prose", "text": "Behavioral rules move from the prompt, where the model reads them, to configuration, where the platform enforces them."},
+      {"title": "The trees moved at platform speed", "text": "Codex nearly doubled; OpenHands re-architected into an SDK; Gemini CLI announced its pivot; Aider settled into maintenance."}
+    ],
+    "diffusion": [
+      {"label": "Deferred tool loading", "april": 1, "july": 3},
+      {"label": "Read-only plan modes (of 4 provider-native)", "april": 2, "july": 4},
+      {"label": "Turn-level checkpointing", "april": 1, "july": 3},
+      {"label": "LLM approval classifiers", "april": 1, "july": 2},
+      {"label": "Safety-aware scheduler partitioning", "april": 1, "july": 2}
+    ],
+    "growth": [
+      {"system": "codex", "april": 621, "july": 1120, "unit": "K lines of Rust", "extra": "89 → 126 crates"},
+      {"system": "vibe", "april": 35.6, "july": 63, "unit": "K lines", "extra": "+77%"}
+    ],
+    "lineage": [
+      {"from": "claude-code", "to": "codex", "what": "Hook event vocabulary, plan-mode ergonomics"},
+      {"from": "claude-code", "to": "openhands", "what": "Plugin manifest, task-tool signature, static/dynamic cache boundary"},
+      {"from": "claude-code", "to": "opencode", "what": "Reads its skills directory"},
+      {"from": "opencode", "to": "hermes", "what": "Edit matcher"},
+      {"from": "codex", "to": "hermes", "what": "Smart approvals"},
+      {"from": "openclaw", "to": "hermes", "what": "Orchestrator prompt"},
+      {"from": "gemini", "to": "openhands", "what": "Ported edit tool"},
+      {"from": "codex", "to": "opencode", "what": "apply_patch DSL for GPT models"}
+    ],
+    "commitRule": {
+      "title": "The no-autonomous-commit rule, April vs July",
+      "april": "Universal in April.",
+      "july": [
+        {"stance": "Keeps it", "systems": ["claude-code", "opencode", "hermes"], "note": "Codex's GPT-5.2 prompt also keeps it."},
+        {"stance": "Reversed", "systems": ["vibe"], "note": "Now instructs commits with a Co-Authored-By trailer."},
+        {"stance": "Teaches commit mechanics", "systems": ["openhands"], "note": ""},
+        {"stance": "Dropped", "systems": ["codex"], "note": "Absent from the GPT-5.6 prompt; moved to feature flags."}
+      ],
+      "floor": "No system permits autonomous push, force-push or history rewrite."
+    },
+    "merger": {
+      "title": "The harness–framework merger (Table 15)",
+      "toFramework": [
+        {"name": "Claude Agent SDK", "text": "Claude Code as a library: same tools, loop, context management, hooks, sub-agents."},
+        {"name": "openai-codex SDK", "text": "Start threads, run turns, stream progress, control workspace access."},
+        {"name": "OpenHands agent SDK", "text": "V1 restructured as SDK packages plus an agent server."},
+        {"name": "Pi packages / OpenCode SDK", "text": "Importable core plus RPC; generated SDK over the embedded server."}
+      ],
+      "toHarness": [
+        {"name": "Deep Agents (LangChain)", "text": "A harness on LangGraph: todo planning, virtual filesystem, sub-agents, skills, AGENTS.md memory."},
+        {"name": "Pydantic AI Harness", "text": "Composable capabilities that turn a framework agent into a coding agent."},
+        {"name": "Strands harness-sdk", "text": "A framework organization shipping the harness as an SDK."}
+      ]
+    },
+    "signals": [
+      {"title": "Skills as declarative programs", "text": "A task plus Markdown configs is the program."},
+      {"title": "Hooks and event buses", "text": "Lifecycle events become the integration API."},
+      {"title": "The agent loop as workflow engine", "text": "Coordinator modes and verification loops run multi-phase workflows."},
+      {"title": "The harness as service surface", "text": "HTTP servers, SDKs, OpenAI-compatible endpoints, ACP."}
+    ],
+    "futureWork": [
+      "Unified evaluation of safety, UX, cost and extensibility alongside correctness",
+      "A reference architecture formalizing the identified patterns",
+      "Formal verification of policy-as-code safety rules",
+      "Empirical study of model–agent co-evolution across model generations",
+      "A cross-system benchmark running identical tasks on all eleven systems",
+      "Tracking adoption and overhead of inter-agent protocols (ACP, A2A)",
+      "Quarterly re-pinning to measure pattern-diffusion half-lives",
+      "Meta-harness economics: does commoditization from above capture value?",
+      "Causation behind the Anthropic–industry alignment, via interviews and commit archaeology"
+    ]
+  },
+
+  "glossary": [
+    {"term": "Harness", "def": "Everything except the model: the runtime connecting an LLM to the world through loop, tools, context, safety, orchestration and extensions."},
+    {"term": "Scaffold", "def": "Near-synonym of harness; where distinguished, the structural code (loop, registries) rather than the shipped product."},
+    {"term": "Harness engineering", "def": "The discipline of designing and evolving the harness runtime. Named in early 2026."},
+    {"term": "Loop engineering", "def": "A June 2026 term for designing outer loops that prompt, verify and re-run agents; harness engineering builds the inner loop."},
+    {"term": "ReAct", "def": "The reason-then-act loop every system in the corpus builds on."},
+    {"term": "Agentic framework", "def": "A library imported to build an agent (LangChain, AutoGen, CrewAI). Absent from every runtime in the corpus."},
+    {"term": "Meta-harness", "def": "An orchestrator that coordinates harnesses from above and implements no editing loop (Omnigent)."},
+    {"term": "Provider-native system", "def": "A harness built by a model vendor for its own models: Claude Code, Codex, Gemini CLI, Mistral Vibe."},
+    {"term": "Threshold compaction", "def": "LLM summarization of history, triggered when usage crosses a token threshold."},
+    {"term": "Context rot", "def": "Degradation of model performance as the context window fills."},
+    {"term": "Deferred tool loading", "def": "Keeping tools out of the initial prompt and letting the model find them by search."},
+    {"term": "Context forking", "def": "Cloning the parent's state for a sub-agent, often sharing the prompt cache."},
+    {"term": "Coordinator-worker", "def": "A parent agent spawns workers and synthesizes their results."},
+    {"term": "Policy as code", "def": "Safety rules expressed as executable configuration (Starlark, TOML, hooks, rulesets)."},
+    {"term": "Hardline floor", "def": "Deny patterns that survive even YOLO mode (Hermes)."},
+    {"term": "YOLO mode", "def": "All actions auto-approved."},
+    {"term": "Guardian", "def": "Codex's LLM approval reviewer; returns a strict JSON verdict and fails closed."},
+    {"term": "Worktree", "def": "A git worktree used for branch-level isolation."},
+    {"term": "Native sandbox", "def": "OS-level isolation: Bubblewrap or Landlock on Linux, Seatbelt on macOS, restricted tokens on Windows."},
+    {"term": "Prompt injection", "def": "Instructions hidden in files, tool output or web pages that try to steer the agent."},
+    {"term": "Untrusted-content delimiting", "def": "Wrapping tool or web results in taint markers so the model treats them as data."},
+    {"term": "MCP", "def": "Model Context Protocol: a wire protocol to a separately running process exposing tools, prompts and resources."},
+    {"term": "Skill", "def": "A SKILL.md directory with YAML frontmatter, instructions and optional scripts (agentskills.io)."},
+    {"term": "ACP", "def": "Agent Client Protocol: editor-oriented JSON-RPC. Now also used to host one harness inside another."},
+    {"term": "A2A", "def": "Google's agent-to-agent protocol for cross-process, cross-vendor agent communication."},
+    {"term": "Hooks", "def": "Lifecycle events (e.g. PreToolUse, Stop) where user code can inspect, block or rewrite actions."},
+    {"term": "Repo map", "def": "Aider's tree-sitter symbol map ranked by relevance within a token budget."},
+    {"term": "Shadow git", "def": "A separate git directory over the worktree for per-step snapshots (OpenCode, Hermes)."},
+    {"term": "Lineage compaction", "def": "Compaction as session rotation with a searchable parent link (Hermes)."},
+    {"term": "Session-tree version control", "def": "An append-only session tree with a movable head: fork, rewind, branch summaries (Pi)."},
+    {"term": "Verify-on-stop", "def": "Hermes turns a final answer back into work if code changed without fresh verification."},
+    {"term": "Doom loop", "def": "OpenCode's name for three identical tool calls in a row; it triggers a permission ask."},
+    {"term": "Harness mimicry", "def": "A client presenting a first-party harness's identity to use its subscription backend (Pi)."},
+    {"term": "Anti-gold-plating", "def": "A prompt rule against expanding the task beyond what was asked."},
+    {"term": "Platform turn", "def": "The harness's shift from tool to platform: ecosystems, marketplaces, governance, switching costs, a meta-layer."},
+    {"term": "Signature capability", "def": "The one capability no other system in the corpus implements in the same form (Table 4)."},
+    {"term": "Scaffold–capability frontier", "def": "The hypothesized concave curve of task success against scaffold complexity, for a fixed model and task set."}
+  ],
+
+  "quizzes": [
+    {"view": "anatomy", "q": "Which of these is NOT part of the harness?", "options": ["The context-compaction routine", "The model's weights", "The permission classifier", "The MCP client"], "correct": 1, "why": "Agent = Model + Harness. The harness is everything except the model."},
+    {"view": "anatomy", "q": "SWE-bench's 'harness' and Claude Code's harness differ how?", "options": ["They are the same thing", "SWE-bench's wraps an agent to evaluate it; Claude Code's wraps a model to make it act", "SWE-bench's is a framework, Claude Code's is a scaffold", "Only Claude Code's has tools"], "correct": 1, "why": "Same word, opposite direction (§2.2)."},
+    {"view": "subsystems", "q": "Seven of eleven systems converge on one in-session context strategy. Which?", "options": ["Vector retrieval over past turns", "Recursive halving", "Threshold-triggered LLM compaction", "Unbounded linear history"], "correct": 2, "why": "Figure 4: Claude Code, Codex, Gemini CLI, Mistral Vibe, Hermes, Pi and OpenCode."},
+    {"view": "subsystems", "q": "Gemini CLI's edit tool does something new when a match fails. What?", "options": ["Falls back to line numbers", "Asks the user", "Calls an LLM to repair the old/new string pair", "Rewrites the whole file"], "correct": 2, "why": "The 'edit fixer': the corpus's first in-tool LLM repair (Table 7)."},
+    {"view": "harnesses", "q": "Which system is a contrast point rather than a coding harness, and why?", "options": ["Aider, because it is in maintenance", "OpenClaw, because it is a messaging gateway with no code-editing tool", "Pi, because it has no sandbox", "Mini-SWE-Agent, because it is tiny"], "correct": 1, "why": "OpenClaw delegates coding to other agents; it isolates platform patterns from coding-specific ones."},
+    {"view": "patterns", "q": "Hermes's compaction ends the session and starts a linked child session. What is this pattern called?", "options": ["Context forking", "Lineage compaction", "Event sourcing", "Turn-level checkpoint"], "correct": 1, "why": "Table 12: compaction as session rotation with searchable ancestry; nothing is destroyed."},
+    {"view": "findings", "q": "What are the paper's 'twin absences'?", "options": ["No tests and no docs", "No agentic frameworks and no RAG over code", "No sandbox and no hooks", "No streaming and no caching"], "correct": 1, "why": "Observation 9: held across ~4M lines and a three-month re-audit."},
+    {"view": "tradeoffs", "q": "In the AHE ablation the paper cites, which change made results worse?", "options": ["Adding long-term memory", "Adding tools", "Adding middleware", "Changing the system prompt alone"], "correct": 3, "why": "The prompt alone cost 2.3 points; structural elements carried the gains (§15.5)."},
+    {"view": "evolution", "q": "What happened to behavioral rules like 'never commit' between April and July?", "options": ["They became universal", "They moved from prompt prose into configuration and feature flags", "They were added to every prompt", "Nothing"], "correct": 1, "why": "Observation 3 and §14.5: policy migrated out of prose."},
+    {"view": "build", "q": "According to Recommendation 12, when should you add sub-agents?", "options": ["From the first version", "When you exceed 15 tools", "When a breadth-first exploration phase clearly benefits from parallel isolated contexts", "Never"], "correct": 2, "why": "Multi-agent systems use ~15× the tokens of a chat baseline."}
+  ]
+}

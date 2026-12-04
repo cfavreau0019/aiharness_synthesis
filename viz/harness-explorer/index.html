@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness Anatomy Explorer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning tool with the precision of a technical atlas
+   IDEA an anatomy atlas plate: one organism (the agent) dissected into labelled systems, re-read through different specimens
+   PICTURE the anatomy diagram: model core, loop ring, six subsystem organs, interface frame, substrate band; relabelled by lens
+   COLOUR Night desk: plum-black ground in both themes, white ink, rose accent, dusk support, one hue per subsystem
+   TYPE Inter Tight 300 display + Inter text; JetBrains Mono only for code
+   LAYOUT laptop: title and lens across the top, figure two-thirds with detail panel beside; phone: title, figure, panel */
+:root{color-scheme:dark;--bg:#1a0f1f;--s1:#23162a;--s2:#2e1e36;--line:#47344f;--ink:#f8f0f8;--mute:#c3b2cd;--rose:#ff8fa3;--dusk:#8f7aa8;
+--c-loop:#ff8fa3;--c-llm:#ffc46b;--c-tools:#5fd3c0;--c-memory:#ab9fff;--c-safety:#ff8a5c;--c-orch:#64b5ff;--c-ext:#c3e176;--c-x:#c3b2cd}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:120px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:15px;font-weight:600;letter-spacing:0}
+h2{font-size:clamp(30px,4.2vw,48px);font-weight:300}
+h3{font-size:24px;font-weight:500}
+h4{font-size:15px;font-weight:600;margin:18px 0 4px}
+p{margin:6px 0}
+a{color:var(--rose)}
+button{font:inherit;color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+.mute{color:var(--mute)}
+.small{font-size:13.5px}
+.lede{color:var(--mute);max-width:68ch;font-size:17px}
+header.top{background:var(--bg);border-bottom:1px solid var(--line);z-index:20}
+@media(min-width:900px){header.top{position:sticky;top:0}}
+.brand{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;justify-content:space-between;padding-top:14px}
+.brand .src{font-size:13.5px;color:var(--mute)}
+.nav{display:flex;gap:4px;overflow-x:auto;padding:10px 0 12px;scrollbar-width:thin}
+.nav a{flex:none;display:flex;flex-direction:column;gap:0;padding:7px 12px 8px;border-radius:10px;text-decoration:none;color:var(--ink);min-height:44px;border:1px solid transparent}
+.nav a small{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:6px}
+.nav a span{font-weight:600;font-size:15px}
+.nav a[aria-current=page]{background:var(--s2);border-color:var(--line)}
+.nav a:focus-visible,button:focus-visible,[tabindex]:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+.dot{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--dusk);display:inline-block}
+.dot.seen{border-color:var(--mute)}
+.dot.done{background:var(--rose);border-color:var(--rose)}
+.glossbtn{background:none;border:1px solid var(--line);border-radius:999px;padding:6px 14px;min-height:36px;cursor:pointer;font-size:14px}
+main section.view{padding:clamp(24px,3.5vw,48px) 0 56px}
+.vhead{display:grid;grid-template-columns:minmax(0,1fr);gap:16px 32px;align-items:end;margin-bottom:22px}
+.vhead .lede{margin-top:10px}
+@media(min-width:1180px){.vhead{grid-template-columns:minmax(0,1fr) auto}}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.chip,.go,.btn{border:1px solid var(--line);background:var(--s1);border-radius:999px;padding:8px 14px;min-height:40px;cursor:pointer;font-size:14.5px;line-height:1.2}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip{padding:5px 11px;min-height:34px;font-size:14px}
+.chip:hover,.seg button:hover,.btn:hover{border-color:var(--mute)}
+.chip.on{background:var(--ink);color:var(--bg)}
+.go{background:var(--rose);color:#2a0d16;border-color:var(--rose);font-weight:600;margin-top:16px}
+select{font:inherit;font-size:16px;background:var(--s1);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:42px}
+.lens{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.lens label{font-size:14px;color:var(--mute)}
+.hero{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px}
+@media(max-width:1100px){.hero{grid-template-columns:minmax(0,1fr)}#anatPanel{columns:2 300px;column-gap:28px}#anatPanel>*{break-inside:avoid}}
+.fig{position:relative;min-height:340px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+#anatFig{height:540px;background:var(--s1);border-radius:18px}
+svg text{paint-order:stroke;stroke:var(--s1);stroke-width:4px;fill:var(--ink);font-family:Inter,sans-serif}
+.node{cursor:pointer}
+.node rect{fill:var(--bg);stroke-width:1.5}
+.node.sel rect{stroke-width:3;fill:var(--s2)}
+.node:hover rect{fill:var(--s2)}
+.nt{font-size:14px;font-weight:600}
+.ntag{font-size:13px;fill:var(--mute)}
+.iface{fill:none;stroke:var(--dusk);stroke-dasharray:5 6;stroke-width:1.5;cursor:pointer}
+.ilab{font-size:13px;fill:var(--mute);cursor:pointer}
+.orbit{animation:spin 9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.orbit{animation:none}}
+.panel{background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:20px 22px}
+.panel h3{margin-top:4px}
+.ph{border-left:4px solid var(--c);padding-left:12px}
+.dn{font-size:13.5px;color:var(--mute)}
+.role{font-size:17px}
+.mm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:8px}
+.mm>div{background:var(--bg);border-radius:12px;padding:10px 12px;font-size:14.5px}
+.panel .mm{grid-template-columns:minmax(0,1fr)}
+.mm b{display:block;font-size:13.5px;color:var(--mute);font-weight:500}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+@media(max-width:960px){.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.grid2,.grid4,.mm{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.card h4{margin-top:0}
+.block{margin-top:44px}
+.block>h3{margin-bottom:6px}
+.path{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:0;margin-top:14px;position:relative}
+.path a{position:relative;text-decoration:none;color:var(--ink);padding:26px 8px 4px 0;font-size:14px}
+.path a::before{content:"";position:absolute;top:8px;left:0;right:0;height:4px;background:var(--dusk)}
+.path a::after{content:"";position:absolute;top:2px;left:0;width:16px;height:16px;border-radius:50%;background:var(--bg);border:4px solid var(--rose)}
+.path b{display:block;font-size:15px}
+.path span{color:var(--mute);font-size:13.5px;display:block}
+@media(max-width:820px){.path{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px}}
+.eq{font-family:"Inter Tight",sans-serif;font-weight:300;font-size:clamp(28px,4vw,44px);line-height:1.1}
+.eq em{font-style:normal;color:var(--rose)}
+.subtabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:22px}
+.subtabs button{border:1px solid var(--line);background:var(--s1);border-radius:10px;padding:8px 12px;min-height:44px;cursor:pointer;display:flex;gap:8px;align-items:center;font-size:14.5px}
+.subtabs button[aria-pressed=true]{background:var(--s2);border-color:var(--c);box-shadow:inset 0 -3px 0 var(--c)}
+.sw{width:10px;height:10px;border-radius:3px;background:var(--c);flex:none;display:inline-block}
+.problem{background:color-mix(in srgb,var(--c) 14%,var(--s1));border-radius:14px;padding:16px 18px;font-size:17px}
+.predict{border:1px dashed var(--line);border-radius:14px;padding:14px 18px}
+.predict .btn{margin-top:8px}
+.lvl{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.4fr);gap:8px 20px;padding:14px 0;border-top:1px solid var(--line)}
+.lvl:first-of-type{border-top:0}
+.lvl b{font-size:16px}
+.lvl p{color:var(--mute);font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
+@media(max-width:640px){.lvl{grid-template-columns:minmax(0,1fr)}}
+.rows .r{display:grid;grid-template-columns:8.5em minmax(0,1fr) 7.5em;gap:12px;align-items:center;padding:5px 0}
+.rows .r button{text-align:left;background:none;border:0;padding:4px 0;cursor:pointer;font-size:14.5px;min-height:32px}
+.track{position:relative;height:18px;background:var(--bg);border-radius:4px}
+.bar{position:absolute;top:0;bottom:0;left:0;background:var(--c);border-radius:4px}
+.val{font-size:13.5px;color:var(--mute)}
+.val b{color:var(--ink);font-weight:600;white-space:nowrap}
+.thr{position:absolute;top:-6px;bottom:-6px;width:0;border-left:2px dashed var(--rose)}
+@media(max-width:560px){.rows .r{grid-template-columns:minmax(0,1fr) 4.5em}.rows .r .track{grid-column:1/-1;order:3}}
+.sysnote{background:var(--s2);border-radius:14px;padding:14px 18px;margin-top:12px}
+.layers{display:grid;gap:6px;margin-top:10px}
+.layers div{background:var(--bg);border-radius:10px;padding:10px 14px;border-left:4px solid var(--c-safety)}
+.layers div:nth-child(1){margin-left:0}.layers div:nth-child(2){margin-left:6%}.layers div:nth-child(3){margin-left:12%}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--mute);font-size:13.5px}
+td.sys{font-weight:600;white-space:nowrap}
+.pcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.pcard{text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:14px 16px;cursor:pointer;min-height:44px}
+.pcard:hover{border-color:var(--mute)}
+.pcard b{display:block;margin-bottom:4px}
+.pcard span{font-size:14px;color:var(--mute)}
+.badge{display:inline-block;font-size:13px;border:1px solid var(--line);border-radius:999px;padding:1px 9px;color:var(--mute);margin-left:6px;white-space:nowrap}
+.badge.new{border-color:var(--rose);color:var(--rose)}
+.obs{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:4px 16px;padding:16px 0;border-top:1px solid var(--line)}
+.obs .n{font-family:"Inter Tight",sans-serif;font-weight:300;font-size:36px;line-height:1;color:var(--rose)}
+.obs b{font-size:17px}
+.recs .obs .n{color:var(--ink)}
+.syscards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.scard{text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:16px;cursor:pointer;display:flex;flex-direction:column;gap:6px}
+.scard:hover{border-color:var(--mute)}
+.scard .facts{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13.5px;color:var(--mute)}
+.scard .sig{font-size:14.5px}
+.pairs{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
+.cmp td:first-child{width:11em;color:var(--mute);font-weight:500}
+.cmp td{width:calc((100% - 11em)/2)}
+.venn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.venn h4{margin:0 0 6px}
+@media(max-width:640px){.venn{grid-template-columns:minmax(0,1fr)}}
+.mx th.v{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;padding:8px 4px;font-weight:500;color:var(--ink)}
+.mx td,.mx th{padding:6px 5px;text-align:center;vertical-align:middle}
+.mx td:first-child,.mx th:first-child{text-align:left;padding-left:2px}
+.mx tbody tr{cursor:pointer}
+.mx tbody tr:hover,.mx tbody tr.on{background:var(--s2)}
+.mx .pn{display:flex;gap:8px;align-items:center;white-space:nowrap;font-size:14.5px}
+.pt{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--c)}
+.pt.half{background:none;border:2.5px solid var(--c)}
+.mxgrid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(min-width:1181px){.mxgrid .panel{position:sticky;top:140px}}
+@media(max-width:1180px){.mxgrid{grid-template-columns:minmax(0,1fr)}}
+.uses{display:grid;gap:6px;margin-top:8px}
+.uses div{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:10px;font-size:14.5px}
+.zero{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.zero .card{padding:22px}
+.big{font-family:"Inter Tight",sans-serif;font-weight:300;font-size:clamp(64px,10vw,112px);line-height:.9;color:var(--rose)}
+.big small{font-size:.35em;color:var(--mute)}
+@media(max-width:640px){.zero{grid-template-columns:minmax(0,1fr)}}
+.strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px}
+.strip .col{background:var(--s1);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:5px;min-height:120px}
+.strip .tick{margin-top:auto;font-size:13px;color:var(--mute);padding-top:6px;border-top:1px solid var(--line)}
+.ends{display:flex;justify-content:space-between;font-weight:600;margin-top:12px}
+@media(max-width:640px){.strip{grid-template-columns:minmax(0,1fr)}.strip .col{min-height:0}}
+.ablate .r{grid-template-columns:11em minmax(0,1fr) 4.5em}
+.zl{position:absolute;top:-4px;bottom:-4px;left:30%;border-left:1.5px solid var(--mute)}
+#frontFig{height:320px}
+#linFig{height:380px;background:var(--s1);border-radius:18px}
+.edge{fill:none;stroke:var(--dusk);stroke-width:2}
+.edge.on{stroke:var(--rose);stroke-width:3.5}
+.lin{display:grid;gap:4px}
+.lin button{text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 2px;cursor:default;font-size:14.5px}
+.lin button:hover{background:var(--s2)}
+.dumb .r{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 5.5em}
+.dumb .seg2{position:absolute;top:8px;height:3px;background:var(--dusk)}
+.dumb .p{position:absolute;top:2px;width:14px;height:14px;border-radius:50%;margin-left:-7px}
+.dumb .p.a{background:var(--bg);border:3px solid var(--dusk)}
+.dumb .p.j{background:var(--rose)}
+.buildgrid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:start}
+.buildgrid aside{position:sticky;top:130px}
+@media(max-width:760px){.buildgrid{grid-template-columns:minmax(0,1fr)}.buildgrid aside{position:static}}
+.dims{display:grid;gap:14px}
+.dim{border:0;padding:0;margin:0}
+.dim legend{display:flex;gap:8px;align-items:center;font-weight:600;margin-bottom:6px;padding:0}
+.dnote{font-size:13.5px;color:var(--mute);margin-top:6px}
+.near .r{grid-template-columns:8.5em minmax(0,1fr) 3em}
+pre{background:#120a16;border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow-x:auto;font:13.5px/1.55 "JetBrains Mono",ui-monospace,monospace;margin:6px 0 0}
+.code h4{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.quiz{margin-top:52px;border-top:1px solid var(--line);padding-top:28px}
+.q{margin-top:18px}
+.qq{font-weight:600;font-size:17px}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+@media(max-width:640px){.opts{grid-template-columns:minmax(0,1fr)}}
+.opt{text-align:left;border:1px solid var(--line);background:var(--s1);border-radius:12px;padding:10px 14px;min-height:44px;cursor:pointer;font-size:15px}
+.opt.right{border-color:#7fe0a8;background:color-mix(in srgb,#7fe0a8 16%,var(--s1))}
+.opt.wrong{border-color:var(--c-safety);background:color-mix(in srgb,var(--c-safety) 14%,var(--s1))}
+.why{color:var(--mute);font-size:15px}
+#gloss{position:fixed;top:0;right:0;bottom:0;width:min(420px,100%);background:var(--s1);border-left:1px solid var(--line);z-index:50;display:flex;flex-direction:column;padding:18px}
+#gloss[hidden]{display:none}
+#gloss input{font-size:16px;width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:12px 0}
+#glossList{overflow-y:auto}
+#glossList dt{font-weight:600;margin-top:12px}
+#glossList dd{margin:2px 0 0;color:var(--mute);font-size:14.5px}
+footer{border-top:1px solid var(--line);padding:24px 0 40px;font-size:13.5px;color:var(--mute)}
+@media(max-width:600px){table.stack thead{display:none}table.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}table.stack td{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:10px;border:0;padding:3px 0}table.stack td::before{content:attr(data-l);color:var(--mute);font-size:13px}table.stack td.sys{white-space:normal}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <h1>Harness Anatomy Explorer</h1>
+      <span class="src">From Barbaste et al., <a href="https://arxiv.org/abs/2609.00006">Harness Engineering</a> (arXiv 2609.00006, July 2026) · <button class="glossbtn" id="glossOpen" type="button">Glossary</button></span>
+    </div>
+    <nav class="nav" id="nav" aria-label="Learning path"></nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="view" id="v-anatomy" data-view="anatomy">
+    <div class="vhead">
+      <div>
+        <h2>An agent is a model plus a harness</h2>
+        <p class="lede">The harness is everything except the model. The paper dissects eleven production coding harnesses into seven subsystems. Click any part of the drawing, then change the lens to see how the minimal, maximal or a specific harness builds it.</p>
+      </div>
+      <div class="lens">
+        <div class="seg" id="lensSeg" role="group" aria-label="Lens">
+          <button type="button" data-lens="overview">Overview</button>
+          <button type="button" data-lens="minimal">Minimal</button>
+          <button type="button" data-lens="maximal">Maximal</button>
+        </div>
+        <label for="lensSel">Read as</label>
+        <select id="lensSel"></select>
+      </div>
+    </div>
+    <div class="hero">
+      <div class="fig" id="anatFig"><svg id="anat" role="img" aria-label="Harness anatomy: the model at the centre, the agent loop around it, six subsystems around the loop, an interface layer outside and a session substrate beneath"></svg></div>
+      <aside class="panel" id="anatPanel" aria-live="polite"></aside>
+    </div>
+
+    <div class="block">
+      <h3>A path through the paper</h3>
+      <p class="lede">Each view follows a section of the paper and asks a little more of you than the last: first recognise the parts, then compare, generalise, judge, and finally design.</p>
+      <div class="path" id="path"></div>
+    </div>
+
+    <div class="block grid2">
+      <div>
+        <h3>The definition, and where it comes from</h3>
+        <p class="eq">Agent = Model <em>+</em> Harness</p>
+        <p id="defText"></p>
+        <p class="mute small">Two surfaces cut across all seven subsystems: the interface layer (how people and programs reach the harness) and the session substrate (transcripts, persistence, resume and fork). Both appear in the drawing.</p>
+      </div>
+      <div>
+        <h3>What a harness is not</h3>
+        <div class="grid2" id="notHarness" style="margin-top:12px"></div>
+      </div>
+    </div>
+    <div id="q-anatomy"></div>
+  </section>
+
+  <section class="view" id="v-subsystems" data-view="subsystems" hidden>
+    <div class="subtabs" id="subTabs" role="group" aria-label="Subsystem"></div>
+    <div id="subBody"></div>
+    <div id="q-subsystems"></div>
+  </section>
+
+  <section class="view" id="v-harnesses" data-view="harnesses" hidden>
+    <div class="vhead"><div>
+      <h2>Eleven harnesses, three orders of magnitude apart</h2>
+      <p class="lede">From Mini-SWE-Agent's ~100-line loop to Codex's ~1.1M lines of Rust, all built for similar tasks, plus two contrast points: a messaging gateway and a meta-harness. Compare two side by side; contrasting cases make the design choices visible.</p>
+    </div></div>
+    <div id="cmp"></div>
+    <div class="block"><h3>All systems</h3><p class="mute small">Select a card to put it on the left of the comparison. Scale bands are approximate source-line counts and are not comparable across languages.</p><div class="syscards" id="sysCards" style="margin-top:12px"></div></div>
+    <div id="q-harnesses"></div>
+  </section>
+
+  <section class="view" id="v-patterns" data-view="patterns" hidden>
+    <div class="vhead"><div>
+      <h2>29 recurring patterns, and who uses them</h2>
+      <p class="lede">Seventeen patterns carried over from April and twelve new in July (Tables 11 and 12). Each row is a reusable answer to a recurring problem. Select a row to see the problem, the mechanism and each system's variant.</p>
+    </div></div>
+    <div class="lens" style="margin-bottom:14px">
+      <div class="seg" id="patSub" role="group" aria-label="Subsystem filter"></div>
+      <div class="seg" id="patEra" role="group" aria-label="Edition filter">
+        <button type="button" data-era="all">All</button><button type="button" data-era="april">Since April</button><button type="button" data-era="july">New in July</button>
+      </div>
+    </div>
+    <div class="mxgrid">
+      <div class="scroll"><table class="mx" id="mx"></table><p class="mute small"><span class="pt" style="--c:var(--mute)"></span> uses the pattern &nbsp; <span class="pt half" style="--c:var(--mute)"></span> partial, variant or cousin</p></div>
+      <aside class="panel" id="patPanel" aria-live="polite"></aside>
+    </div>
+    <div id="q-patterns"></div>
+  </section>
+
+  <section class="view" id="v-findings" data-view="findings" hidden>
+    <div class="vhead"><div>
+      <h2>Thirteen observations, and two absences that held across four million lines</h2>
+      <p class="lede" id="thesis"></p>
+    </div></div>
+    <div class="zero">
+      <div class="card"><div class="big">0<small> of 11</small></div><p><b>agent runtimes import a general-purpose agentic framework</b> such as LangChain, LangGraph, AutoGen or CrewAI. Gemini CLI skips even Google's own.</p></div>
+      <div class="card"><div class="big">0<small> of 11</small></div><p><b>retrieve code with vector embeddings.</b> Retrieval runs on ripgrep, glob, tree-sitter and auto-discovered Markdown files; embeddings appear only for chat memory.</p></div>
+    </div>
+    <div class="block"><h3>The observations</h3><p class="mute small">Three were revised in place after the April edition, on evidence that did not exist or could not be seen ninety days earlier.</p><div id="obsList"></div></div>
+    <div id="q-findings"></div>
+  </section>
+
+  <section class="view" id="v-tradeoffs" data-view="tradeoffs" hidden>
+    <div class="vhead"><div>
+      <h2>Five tensions every harness resolves differently</h2>
+      <p class="lede">The paper's trade-off framework (§13.4). No position is correct in general; each serves a different user. Systems are placed by the paper's own categories, named under each axis.</p>
+    </div></div>
+    <div id="axes"></div>
+    <div class="block grid2">
+      <div>
+        <h3>The scaffold–capability frontier</h3>
+        <p class="mute" id="frontText"></p>
+        <div class="fig" id="frontFig"><svg id="front" role="img" aria-label="Conceptual concave curve of task success against scaffold complexity: a floor, steep early gains, then a plateau"></svg></div>
+        <p class="small mute" id="frontLegend"></p>
+      </div>
+      <div>
+        <h3>What carried the gains in one evolved harness</h3>
+        <p class="mute" id="ablHead"></p>
+        <div class="rows ablate" id="abl" style="margin-top:14px"></div>
+        <p class="small mute" id="ablRead"></p>
+        <h4>Where the minimum moves</h4>
+        <ul id="varies" class="small"></ul>
+      </div>
+    </div>
+    <div id="q-tradeoffs"></div>
+  </section>
+
+  <section class="view" id="v-evolution" data-view="evolution" hidden>
+    <div class="vhead"><div>
+      <h2>In ninety days the harness became a platform</h2>
+      <p class="lede">Eight systems were re-pinned between April and July 2026, giving a same-harness source diff across one quarter. Inventory claims decayed in weeks; structural claims held.</p>
+    </div></div>
+    <div class="grid4" id="moves"></div>
+    <div class="block grid2">
+      <div>
+        <h3>Patterns spread down the corpus</h3>
+        <p class="mute small">Number of systems with each pattern, April → July.</p>
+        <div class="rows dumb" id="diff" style="margin-top:12px"></div>
+        <h4 style="margin-top:28px">The trees grew at platform speed</h4>
+        <div class="rows dumb" id="grow"></div>
+      </div>
+      <div>
+        <h3>Convergence became imitation</h3>
+        <p class="mute small">Borrowings now written into the code itself. Hover a row to trace it.</p>
+        <div class="fig" id="linFig"><svg id="lin" role="img" aria-label="Network of which harness borrowed from which"></svg></div>
+        <div class="lin" id="linList" style="margin-top:10px"></div>
+      </div>
+    </div>
+    <div class="block grid2">
+      <div><h3 id="commitTitle"></h3><div id="commit" style="margin-top:10px"></div></div>
+      <div><h3 id="mergeTitle"></h3><div class="grid2" id="merge" style="margin-top:10px"></div></div>
+    </div>
+    <div class="block"><h3>Four signals of the platform turn</h3><div class="grid4" id="signals" style="margin-top:12px"></div></div>
+    <div class="block"><h3>What the authors want studied next</h3><ul id="future"></ul></div>
+    <div id="q-evolution"></div>
+  </section>
+
+  <section class="view" id="v-build" data-view="build" hidden>
+    <div class="vhead"><div>
+      <h2>Start with ninety lines; add only what failures demand</h2>
+      <p class="lede">The paper's practitioner guide (§16): 18 recommendations and a minimum viable harness. Sketch a design below to see which documented harnesses it resembles and what the paper says about each choice.</p>
+    </div>
+    <div class="lens"><button class="btn" id="skReset" type="button">Reset to the paper's starting point</button><button class="btn" id="skCopy" type="button">Copy sketch as JSON</button></div></div>
+    <div class="buildgrid">
+      <div class="panel"><div class="dims" id="dims"></div></div>
+      <aside class="panel"><h3>Nearest documented harnesses</h3><p class="mute small" id="nearNote"></p><div class="rows near" id="near" style="margin-top:10px"></div><div id="nearDetail"></div></aside>
+    </div>
+    <div class="block recs"><h3>The 18 recommendations</h3><p class="mute small">Grouped by subsystem, in the order a practitioner meets them. Marked items are visibly carried by the 90-line scaffold below.</p><div id="recList"></div></div>
+    <div class="block code"><h3 id="mvhTitle"></h3><p class="mute small" id="mvhNote"></p><button class="btn" id="mvhCopy" type="button" style="margin-top:8px">Copy the code</button><div id="mvh"></div></div>
+    <div id="q-build"></div>
+  </section>
+</main>
+
+<aside id="gloss" hidden aria-label="Glossary">
+  <div style="display:flex;justify-content:space-between;align-items:center"><h3>Glossary</h3><button class="glossbtn" id="glossClose" type="button">Close</button></div>
+  <label for="glossQ" class="mute small">Search terms and definitions</label>
+  <input id="glossQ" type="search" autocomplete="off">
+  <dl id="glossList"></dl>
+</aside>
+
+<footer><div class="wrap">
+  <p>Source: P. Barbaste, T. Darrigol, G. Vu, T. Wiltberger, "Harness Engineering: Anatomy, Architecture, and Evolution of Coding Agents — A Source-Code Study of Eleven Systems", arXiv 2609.00006, July 2026, CC BY 4.0. Content is paraphrased; the "problem it solves" framings are this explorer's wording of the paper's material.</p>
+  <p>Versions, tool counts and line counts are the paper's July 2026 pins and date quickly. SWE-bench figures are the systems' own April 2026 reports, on different models and settings, and are not comparable. The paper does not benchmark or rank.</p>
+</div></footer>
+
+<script src="data.js"></script>
+<script>
+{
+const D = window.HARNESS_DATA;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SYS = Object.fromEntries(D.systems.map(s => [s.id, s]));
+const SUB = Object.fromEntries(D.subsystems.map(s => [s.id, s]));
+const CORPUS = D.systems.filter(s => s.kind !== 'meta').map(s => s.id);
+const col = id => `var(--c-${id})`;
+const subName = id => id === 'x' ? 'Cross-cutting' : SUB[id].name;
+const SUBORDER = ['loop', 'llm', 'tools', 'memory', 'safety', 'orch', 'ext'];
+const OV = {loop:'Infer, act, observe, stop', llm:'Protocols, prompts, caching', tools:'What the agent can do', memory:'Ration the context window', safety:'Run, ask or forbid', orch:'Spawn and coordinate', ext:'Let others add capability'};
+const VIEWS = [
+  {id:'anatomy', stage:'Orient', name:'Anatomy', what:'Name the parts (§2)'},
+  {id:'subsystems', stage:'Dissect', name:'Subsystems', what:'One subsystem at a time (§6–12)'},
+  {id:'harnesses', stage:'Compare', name:'Harnesses', what:'Contrast two systems (§4–5)'},
+  {id:'patterns', stage:'Generalise', name:'Patterns', what:'Reusable answers (§13.1)'},
+  {id:'findings', stage:'Generalise', name:'Findings', what:'What holds across all (§13)'},
+  {id:'tradeoffs', stage:'Evaluate', name:'Trade-offs', what:'Judge the tensions (§13.4, §15)'},
+  {id:'evolution', stage:'Situate', name:'Evolution', what:'How it changed (§14)'},
+  {id:'build', stage:'Create', name:'Build', what:'Design your own (§16)'}
+];
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('hae:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('hae:' + k, JSON.stringify(v)); } catch (e) {} }
+};
+const state = Object.assign({lens:'overview', anatSel:'loop', sub:'loop', subSys:null, cmpA:'mini-swe', cmpB:'codex', patSub:'all', patEra:'all', pat:'deferred-loading', sketch:{...D.designer.start}, reveal:{}}, store.get('state', {}));
+const answers = store.get('answers', {});
+const seen = store.get('seen', {});
+const save = () => store.set('state', state);
+
+/* ---------- navigation ---------- */
+function viewDone(v) {
+  const qs = D.quizzes.map((q, i) => ({...q, i})).filter(q => q.view === v);
+  return qs.length > 0 && qs.every(q => answers[q.i] === q.correct);
+}
+function renderNav() {
+  const cur = currentView();
+  $('#nav').innerHTML = VIEWS.map(v => `<a href="#${v.id}"${v.id === cur ? ' aria-current="page"' : ''}><small><i class="dot${viewDone(v.id) ? ' done' : seen[v.id] ? ' seen' : ''}"></i>${v.stage}</small><span>${v.name}</span></a>`).join('');
+}
+function currentView() { const h = location.hash.slice(1); return VIEWS.some(v => v.id === h) ? h : 'anatomy'; }
+const renderers = {};
+function route() {
+  const v = currentView();
+  $$('section.view').forEach(s => { s.hidden = s.dataset.view !== v; });
+  seen[v] = true; store.set('seen', seen);
+  renderNav();
+  if (renderers[v]) renderers[v]();
+  const q = $('#q-' + v); if (q) q.innerHTML = quizHTML(v);
+}
+window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
+
+document.addEventListener('click', e => {
+  const g = e.target.closest('[data-go]');
+  if (!g) return;
+  const ds = g.dataset;
+  if (ds.sub) { state.sub = ds.sub; state.subSys = null; }
+  if (ds.pat) { state.pat = ds.pat; state.patSub = 'all'; state.patEra = 'all'; }
+  if (ds.a) state.cmpA = ds.a;
+  if (ds.b) state.cmpB = ds.b;
+  save();
+  if (currentView() === ds.go) { route(); } else { location.hash = ds.go; }
+  window.scrollTo(0, 0);
+});
+
+/* ---------- quiz (retrieval practice with immediate feedback) ---------- */
+function qBlock(q) {
+  const a = answers[q.i];
+  const opts = q.options.map((o, j) => {
+    let cls = 'opt';
+    if (a != null && j === a) cls += j === q.correct ? ' right' : ' wrong';
+    return `<button type="button" class="${cls}" data-qi="${q.i}" data-oj="${j}">${esc(o)}</button>`;
+  }).join('');
+  const why = a == null ? '' : `<p class="why">${a === q.correct ? 'Right. ' : 'Not quite; try another. '}${a === q.correct ? esc(q.why) : ''}</p>`;
+  return `<div class="q" data-q="${q.i}"><p class="qq">${esc(q.q)}</p><div class="opts">${opts}</div>${why}</div>`;
+}
+function quizHTML(v) {
+  const qs = D.quizzes.map((q, i) => ({...q, i})).filter(q => q.view === v);
+  if (!qs.length) return '';
+  return `<section class="quiz"><h3>Check yourself</h3><p class="mute">Answer from memory before looking back; recalling is what makes it stick.</p>${qs.map(qBlock).join('')}</section>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-qi]');
+  if (!b) return;
+  const i = +b.dataset.qi, j = +b.dataset.oj;
+  answers[i] = j; store.set('answers', answers);
+  const q = {...D.quizzes[i], i};
+  b.closest('.q').outerHTML = qBlock(q);
+  renderNav();
+});
+
+/* ---------- anatomy ---------- */
+const anat = $('#anat');
+$('#lensSel').innerHTML = `<option value="">A specific harness…</option>` + D.systems.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+function wrapText(t, n) {
+  const lines = [''];
+  for (const w of String(t).split(' ')) {
+    const cur = lines[lines.length - 1];
+    if (cur && (cur + ' ' + w).length > n) lines.push(w); else lines[lines.length - 1] = cur ? cur + ' ' + w : w;
+  }
+  return lines.slice(0, 2);
+}
+function anatTag(id) { return state.lens === 'overview' ? OV[id] : ((D.anatomyTags[state.lens] || {})[id] || ''); }
+function drawAnat() {
+  const W = anat.clientWidth, H = anat.clientHeight;
+  if (!W || !H) return;
+  const narrow = W < 680, band = 44, nh = 66;
+  const nodes = D.subsystems.filter(s => s.id !== 'loop');
+  let cx = W / 2, cy, rL, nw, pos;
+  if (!narrow) {
+    nw = Math.min(224, Math.max(190, W * 0.26));
+    cy = (H - band) / 2 + 6;
+    rL = Math.max(56, Math.min(W, H) * 0.14);
+    const rx = W / 2 - nw / 2 - 22, ry = (H - band) / 2 - nh / 2 - 30;
+    const ang = [-90, -30, 30, 90, 150, 210];
+    pos = nodes.map((n, i) => ({n, x: cx + rx * Math.cos(ang[i] * Math.PI / 180), y: cy + ry * Math.sin(ang[i] * Math.PI / 180)}));
+  } else {
+    nw = (W - 36 - 10) / 2; rL = 54; cy = rL + 52;
+    const top = cy + rL + 62;
+    pos = nodes.map((n, i) => ({n, x: 18 + nw / 2 + (i % 2) * (nw + 10), y: top + Math.floor(i / 2) * (nh + 10) + nh / 2}));
+  }
+  const sel = state.anatSel;
+  let o = `<rect class="iface" x="5" y="14" width="${W - 10}" height="${H - band - 22}" rx="18" data-node="interface"/>`;
+  o += `<text class="ilab" x="24" y="19" dominant-baseline="middle" data-node="interface">${narrow ? 'Interface layer' : 'Interface layer · TUI, CLI, IDE, server, SDK'}</text>`;
+  if (!narrow) for (const p of pos) {
+    const a = Math.atan2(p.y - cy, p.x - cx);
+    o += `<line x1="${cx + Math.cos(a) * (rL + 6)}" y1="${cy + Math.sin(a) * (rL + 6)}" x2="${p.x}" y2="${p.y}" stroke="${col(p.n.id)}" stroke-opacity=".45" stroke-width="2"/>`;
+  }
+  o += `<circle cx="${cx}" cy="${cy}" r="${rL}" fill="none" stroke="transparent" stroke-width="26" class="node" data-node="loop"/>`;
+  o += `<circle cx="${cx}" cy="${cy}" r="${rL}" fill="none" stroke="var(--c-loop)" stroke-width="${sel === 'loop' ? 12 : 8}" class="node" data-node="loop" tabindex="0" role="button" aria-label="Agent loop"/>`;
+  o += `<g class="orbit" style="transform-origin:${cx}px ${cy}px"><circle cx="${cx}" cy="${cy - rL}" r="6" fill="#fff"/></g>`;
+  o += `<g class="node" data-node="model" tabindex="0" role="button" aria-label="Model"><circle cx="${cx}" cy="${cy}" r="${rL * 0.6}" fill="var(--dusk)" stroke="${sel === 'model' ? '#fff' : 'none'}" stroke-width="2"/><text x="${cx}" y="${cy + 5}" text-anchor="middle" class="nt" style="stroke:var(--dusk)">Model</text></g>`;
+  const lt = wrapText(anatTag('loop'), narrow ? 30 : 34);
+  o += `<text x="${cx}" y="${cy + rL + 24}" text-anchor="middle" class="nt" data-node="loop">Agent loop</text>`;
+  lt.forEach((l, i) => { o += `<text x="${cx}" y="${cy + rL + 42 + i * 16}" text-anchor="middle" class="ntag" data-node="loop">${esc(l)}</text>`; });
+  const per = Math.max(14, Math.floor((nw - 30) / 7.2));
+  for (const p of pos) {
+    const id = p.n.id, x0 = p.x - nw / 2, y0 = p.y - nh / 2;
+    const tl = wrapText(anatTag(id), per);
+    o += `<g class="node${sel === id ? ' sel' : ''}" data-node="${id}" tabindex="0" role="button" aria-label="${esc(p.n.name)}">`;
+    o += `<rect x="${x0}" y="${y0}" width="${nw}" height="${nh}" rx="12" stroke="${col(id)}"/>`;
+    o += `<circle cx="${x0 + 16}" cy="${y0 + 19}" r="5" fill="${col(id)}"/>`;
+    o += `<text x="${x0 + 28}" y="${y0 + 24}" class="nt" style="stroke:none">${esc(narrow ? p.n.short : p.n.name)}</text>`;
+    tl.forEach((l, i) => { o += `<text x="${x0 + 14}" y="${y0 + 42 + i * 16}" class="ntag" style="stroke:none">${esc(l)}</text>`; });
+    o += `</g>`;
+  }
+  o += `<g class="node" data-node="substrate" tabindex="0" role="button" aria-label="Session substrate"><rect x="5" y="${H - band + 2}" width="${W - 10}" height="${band - 8}" rx="10" fill="var(--s2)" stroke="${sel === 'substrate' ? '#fff' : 'none'}"/><text x="${W / 2}" y="${H - band / 2 + 3}" dominant-baseline="middle" text-anchor="middle" class="ntag" style="stroke:var(--s2)">${narrow ? 'Session substrate' : 'Session substrate · transcripts, persistence, resume and fork'}</text></g>`;
+  anat.innerHTML = o;
+  const need = narrow ? Math.ceil(pos[pos.length - 1].y + nh / 2 + band + 26) : 0;
+  const fig = $('#anatFig');
+  const want = narrow ? need + 'px' : '';
+  if (fig.style.height !== want) fig.style.height = want;
+}
+const anatRO = new ResizeObserver(drawAnat);
+anatRO.observe(anat);
+function pickNode(id) { state.anatSel = id; save(); drawAnat(); renderAnatPanel(); }
+anat.addEventListener('click', e => { const n = e.target.closest('[data-node]'); if (n) pickNode(n.dataset.node); });
+anat.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const n = e.target.closest('[data-node]'); if (n) { e.preventDefault(); pickNode(n.dataset.node); } } });
+function minmaxHTML(s) {
+  return `<div class="mm"><div><b>Minimal · ${esc(SYS[s.minimal.system].name)}</b>${esc(s.minimal.text)}</div><div><b>Maximal · ${s.maximal.map(m => esc(SYS[m.system].name)).join(', ')}</b>${s.maximal.map(m => esc(m.text)).join(' ')}</div></div>`;
+}
+function renderAnatPanel() {
+  const id = state.anatSel, p = $('#anatPanel');
+  if (id === 'interface' || id === 'substrate') {
+    const c = D.core.crossCutting.find(x => x.id === id);
+    p.innerHTML = `<div class="ph" style="--c:var(--dusk)"><span class="dn">Cross-cutting surface</span><h3>${esc(c.name)}</h3></div><p class="role">${esc(c.text)}</p><p class="mute">It serves every subsystem rather than belonging to one. In OpenCode, roughly three-fifths of non-test source is clients on this layer (Observation 1).</p>`;
+    return;
+  }
+  if (id === 'model') {
+    p.innerHTML = `<div class="ph" style="--c:var(--dusk)"><span class="dn">Not part of the harness</span><h3>The model</h3></div><p class="role">${esc(D.core.model)}</p><p>${esc(D.core.harness)}</p><p class="mute">The model and harness co-evolve: Codex re-tunes prompts per model release from a server catalog, and Gemini CLI absorbed a whole model-generation change through its router (§15.4).</p>`;
+    return;
+  }
+  const s = SUB[id], L = state.lens;
+  let lens = '';
+  if (L === 'overview') lens = `<h4>Minimal and maximal forms</h4>${minmaxHTML(s)}`;
+  else if (L === 'minimal') lens = `<h4>Minimal form · ${esc(SYS[s.minimal.system].name)}</h4><p>${esc(s.minimal.text)}</p>`;
+  else if (L === 'maximal') lens = `<h4>Maximal form</h4>${s.maximal.map(m => `<p><b>${esc(SYS[m.system].name)}:</b> ${esc(m.text)}</p>`).join('')}`;
+  else { const y = SYS[L]; lens = `<h4>In ${esc(y.name)}</h4><p>${esc(y.d[id])}</p>`; }
+  p.innerHTML = `<div class="ph" style="--c:${col(id)}"><span class="dn">${esc(s.d)} · ${esc(s.section)}</span><h3>${esc(s.name)}</h3></div><p class="role">${esc(s.role)}</p><h4>The problem it solves</h4><p>${esc(s.problem)}</p>${lens}<button type="button" class="go" data-go="subsystems" data-sub="${id}">Dissect ${esc(s.name.toLowerCase())} →</button>`;
+}
+function syncLens() {
+  $$('#lensSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lens === state.lens)));
+  $('#lensSel').value = SYS[state.lens] ? state.lens : '';
+}
+$('#lensSeg').addEventListener('click', e => { const b = e.target.closest('[data-lens]'); if (!b) return; state.lens = b.dataset.lens; save(); syncLens(); drawAnat(); renderAnatPanel(); });
+$('#lensSel').addEventListener('change', e => { state.lens = e.target.value || 'overview'; save(); syncLens(); drawAnat(); renderAnatPanel(); });
+$('#path').innerHTML = VIEWS.map(v => `<a href="#${v.id}"><b>${v.stage}</b><span>${v.name}: ${v.what}</span></a>`).join('');
+$('#defText').textContent = D.core.harness + ' ' + D.core.harnessEngineering;
+$('#notHarness').innerHTML = D.core.notHarness.map(n => `<div class="card"><h4>Not ${esc(n.vs.charAt(0).toLowerCase() + n.vs.slice(1))}</h4><p class="small">${esc(n.text)}</p><p class="small mute">${esc(n.example)}</p></div>`).join('');
+renderers.anatomy = () => { syncLens(); drawAnat(); renderAnatPanel(); };
+
+/* ---------- subsystems ---------- */
+const chip = (id, extra = '') => `<button type="button" class="chip${extra}" data-sys="${id}">${esc(SYS[id].name)}</button>`;
+function spectrumHTML(s) {
+  const sp = s.spectrum, on = id => state.subSys === id ? ' on' : '';
+  const levels = (lv) => lv.map(l => `<div class="lvl"><div><b>${esc(l.name)}</b><p>${esc(l.text)}</p></div><div class="chips">${l.systems.map(id => chip(id, on(id))).join('')}</div></div>`).join('');
+  let h = `<h3>${esc(sp.title)}</h3>`;
+  if (sp.type === 'levels') {
+    h += levels(sp.levels);
+    if (sp.note) h += `<p class="small mute">${esc(sp.note)}</p>`;
+    if (sp.second) h += `<h3 style="margin-top:28px">${esc(sp.second.title)}</h3>` + levels(sp.second.levels);
+    if (sp.layers) h += `<h4 style="margin-top:24px">${esc(sp.layers.title)}</h4><div class="layers">${sp.layers.items.map(x => `<div><b>${esc(x.name)}</b> <span class="mute small">${esc(x.text)}</span></div>`).join('')}</div>`;
+  } else if (sp.type === 'count') {
+    const max = Math.max(...Object.values(sp.values));
+    const ids = Object.keys(sp.values).sort((a, b) => sp.values[a] - sp.values[b]);
+    h += `<div class="rows" style="margin-top:10px">${ids.map(id => `<div class="r"><button type="button" data-sys="${id}"${state.subSys === id ? ' style="color:var(--rose)"' : ''}>${esc(SYS[id].name)}</button><div class="track"><div class="bar" style="--c:var(--c-tools);width:${(sp.values[id] / max * 100).toFixed(1)}%"></div><div class="thr" style="left:${(sp.threshold.value / max * 100).toFixed(1)}%"></div></div><div class="val"><b>${sp.values[id]}</b>${sp.notes[id] ? ' · ' + esc(sp.notes[id]) : ''}</div></div>`).join('')}</div><p class="small mute"><span style="color:var(--rose)">Dashed line:</span> ${esc(sp.threshold.label)}</p>`;
+  } else if (sp.type === 'adoption') {
+    h += `<div class="rows" style="margin-top:10px">${sp.items.map(it => `<div class="r"><span class="small"><b>${esc(it.name)}</b></span><div class="track"><div class="bar" style="--c:var(--c-ext);width:${(it.count / 11 * 100).toFixed(1)}%"></div></div><div class="val"><b>${it.count} of 11</b></div></div><p class="small mute" style="margin:0 0 8px">${esc(it.text)}</p>`).join('')}</div>`;
+  }
+  if (state.subSys && SYS[state.subSys]) {
+    const y = SYS[state.subSys];
+    h += `<div class="sysnote"><b>${esc(y.name)}</b> <span class="mute small">${esc(y.vendor)}</span><p>${esc(y.d[s.id])}</p><button type="button" class="chip" data-go="harnesses" data-a="${y.id}">Open ${esc(y.name)} in the comparison →</button></div>`;
+  } else {
+    h += `<p class="small mute" style="margin-top:12px">Select any system to read how it implements this subsystem.</p>`;
+  }
+  return h;
+}
+function tableHTML(s) {
+  const t = s.table, ids = D.systems.map(x => x.id).filter(id => t.rows[id]);
+  return `<h3>${esc(t.title)}</h3><div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>System</th>${t.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${ids.map(id => `<tr><td class="sys" data-l="System">${esc(SYS[id].name)}</td>${t.rows[id].map((c, i) => `<td data-l="${esc(t.columns[i])}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function renderSub() {
+  $('#subTabs').innerHTML = D.subsystems.map(s => `<button type="button" style="--c:${col(s.id)}" data-subtab="${s.id}" aria-pressed="${s.id === state.sub}"><i class="sw"></i>${esc(s.name)}</button>`).join('');
+  const s = SUB[state.sub], c = col(s.id);
+  const pats = D.patterns.filter(p => p.sub === s.id);
+  const obs = D.observations.filter(o => o.subs.includes(s.id));
+  const recs = D.recommendations.filter(r => r.sub === s.id);
+  const rev = state.reveal[s.id];
+  $('#subBody').innerHTML = `
+  <div class="vhead" style="--c:${c}"><div class="ph" style="--c:${c}"><span class="dn">${esc(s.d)} · paper ${esc(s.section)}</span><h2>${esc(s.name)}</h2><p class="lede">${esc(s.role)}</p></div></div>
+  <div class="grid2" style="--c:${c}">
+    <div class="problem"><b>The problem it solves.</b> ${esc(s.problem)}</div>
+    <div class="predict"><b>Predict first.</b> ${esc(s.question)}${rev ? `<p class="mute">${esc(s.answer)}</p>` : `<br><button type="button" class="btn" data-reveal="${s.id}">I have a guess; show the answer</button>`}</div>
+  </div>
+  <div class="block grid2"><div>${spectrumHTML(s)}</div>
+    <div><h3>Contrasting cases: minimal versus maximal</h3>${minmaxHTML(s)}
+      <h4 style="margin-top:26px">Patterns in this subsystem</h4>
+      <div class="pcards">${pats.map(p => `<button type="button" class="pcard" data-go="patterns" data-pat="${p.id}"><b>${esc(p.name)}${p.era === 'july' ? '<span class="badge new">new in July</span>' : ''}</b><span>${esc(p.problem)}</span></button>`).join('') || '<p class="mute small">None catalogued.</p>'}</div>
+    </div></div>
+  <div class="block">${tableHTML(s)}</div>
+  <div class="block grid2">
+    <div><h3>What the paper observed</h3>${obs.map(o => `<div class="obs"><span class="n">${o.n}</span><div><b>${esc(o.title)}</b>${o.revised ? '<span class="badge">revised in July</span>' : ''}<p class="small mute">${esc(o.text)}</p></div></div>`).join('') || '<p class="mute">No observation is specific to this subsystem.</p>'}</div>
+    <div class="recs"><h3>What the paper recommends</h3>${recs.map(r => `<div class="obs"><span class="n">${r.n}</span><div><b>${esc(r.title)}</b><p class="small mute">${esc(r.when)}</p></div></div>`).join('') || '<p class="mute">No recommendation targets this subsystem.</p>'}</div>
+  </div>`;
+}
+$('#v-subsystems').addEventListener('click', e => {
+  const t = e.target.closest('[data-subtab]');
+  if (t) { state.sub = t.dataset.subtab; state.subSys = null; save(); renderSub(); return; }
+  const r = e.target.closest('[data-reveal]');
+  if (r) { state.reveal[r.dataset.reveal] = true; save(); renderSub(); return; }
+  const c = e.target.closest('[data-sys]');
+  if (c && !c.dataset.go) { state.subSys = state.subSys === c.dataset.sys ? null : c.dataset.sys; save(); renderSub(); }
+});
+renderers.subsystems = renderSub;
+
+/* ---------- harnesses (contrasting cases) ---------- */
+const PAIRS = [
+  ['mini-swe', 'codex', 'Smallest vs largest (the paper\'s own Axis 1 pairing)'],
+  ['pi', 'hermes', 'Minimal core vs everything built in'],
+  ['claude-code', 'codex', 'Two vendor flagships, different safety'],
+  ['aider', 'opencode', 'Two answers to model-aware editing'],
+  ['opencode', 'omnigent', 'A harness vs a meta-harness']
+];
+function usesOf(id) { return new Set(D.patterns.filter(p => p.uses[id]).map(p => p.id)); }
+function renderHarnesses() {
+  const A = SYS[state.cmpA], B = SYS[state.cmpB];
+  const opt = sel => D.systems.map(s => `<option value="${s.id}"${s.id === sel ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
+  const facts = [['Vendor', 'vendor'], ['Language', 'lang'], ['Pinned version', 'version'], ['Scale', 'scale'], ['Tools', 'tools'], ['Providers', 'provider'], ['Sandbox', 'sandbox'], ['Interface', 'ui'], ['Multi-agent', 'multi'], ['Signature capability', 'signature']];
+  const ua = usesOf(A.id), ub = usesOf(B.id);
+  const both = [...ua].filter(x => ub.has(x)), oa = [...ua].filter(x => !ub.has(x)), ob = [...ub].filter(x => !ua.has(x));
+  const pl = list => list.length ? list.map(id => { const p = D.patterns.find(x => x.id === id); return `<button type="button" class="chip" data-go="patterns" data-pat="${id}" style="margin:0 4px 4px 0"><i class="sw" style="--c:${col(p.sub)};margin-right:6px"></i>${esc(p.name)}</button>`; }).join('') : '<p class="mute small">None</p>';
+  $('#cmp').innerHTML = `
+    <div class="lens"><label for="cmpA">Left</label><select id="cmpA">${opt(A.id)}</select><label for="cmpB">Right</label><select id="cmpB">${opt(B.id)}</select></div>
+    <div class="pairs">${PAIRS.map(p => `<button type="button" class="chip${p[0] === A.id && p[1] === B.id ? ' on' : ''}" data-pair="${p[0]}|${p[1]}">${esc(p[2])}</button>`).join('')}</div>
+    <div class="scroll"><table class="cmp stack"><thead><tr><th></th><th>${esc(A.name)}</th><th>${esc(B.name)}</th></tr></thead><tbody>
+    ${facts.map(f => `<tr><td data-l="">${f[0]}</td><td data-l="${esc(A.name)}">${esc(A[f[1]])}</td><td data-l="${esc(B.name)}">${esc(B[f[1]])}</td></tr>`).join('')}
+    <tr><td data-l="">SWE-bench Verified (self-reported, not comparable)</td><td data-l="${esc(A.name)}">${esc(A.swe || 'None published comparably')}</td><td data-l="${esc(B.name)}">${esc(B.swe || 'None published comparably')}</td></tr>
+    ${SUBORDER.map(id => `<tr><td data-l=""><i class="sw" style="--c:${col(id)};margin-right:6px"></i>${esc(SUB[id].name)}</td><td data-l="${esc(A.name)}">${esc(A.d[id])}</td><td data-l="${esc(B.name)}">${esc(B.d[id])}</td></tr>`).join('')}
+    ${A.caveat || B.caveat ? `<tr><td data-l="">Caveat</td><td data-l="${esc(A.name)}" class="mute">${esc(A.caveat || '')}</td><td data-l="${esc(B.name)}" class="mute">${esc(B.caveat || '')}</td></tr>` : ''}
+    </tbody></table></div>
+    <h3 style="margin-top:30px">Patterns from the catalog they share</h3>
+    <div class="venn"><div class="card"><h4>Only ${esc(A.name)} · ${oa.length}</h4>${pl(oa)}</div><div class="card"><h4>Both · ${both.length}</h4>${pl(both)}</div><div class="card"><h4>Only ${esc(B.name)} · ${ob.length}</h4>${pl(ob)}</div></div>`;
+  $('#sysCards').innerHTML = D.systems.map(s => `<button type="button" class="scard" data-card="${s.id}"><b>${esc(s.name)}${s.kind === 'contrast' ? '<span class="badge">contrast point</span>' : s.kind === 'meta' ? '<span class="badge">meta-harness</span>' : ''}</b><span class="facts"><span>${esc(s.vendor)}</span><span>${esc(s.lang)}</span><span>${esc(s.scale)}</span><span>${esc(s.tools)} tools</span></span><span class="sig">${esc(s.signature)}</span></button>`).join('');
+}
+$('#v-harnesses').addEventListener('change', e => {
+  if (e.target.id === 'cmpA') state.cmpA = e.target.value;
+  if (e.target.id === 'cmpB') state.cmpB = e.target.value;
+  save(); renderHarnesses();
+});
+$('#v-harnesses').addEventListener('click', e => {
+  const p = e.target.closest('[data-pair]');
+  if (p) { [state.cmpA, state.cmpB] = p.dataset.pair.split('|'); save(); renderHarnesses(); return; }
+  const c = e.target.closest('[data-card]');
+  if (c) { state.cmpA = c.dataset.card; if (state.cmpB === state.cmpA) state.cmpB = state.cmpA === 'mini-swe' ? 'codex' : 'mini-swe'; save(); renderHarnesses(); $('#cmp').scrollIntoView({behavior: 'smooth', block: 'start'}); }
+});
+renderers.harnesses = renderHarnesses;
+
+/* ---------- patterns matrix ---------- */
+function renderPatterns() {
+  const subs = ['all', ...SUBORDER, 'x'];
+  $('#patSub').innerHTML = subs.map(s => `<button type="button" data-ps="${s}" aria-pressed="${state.patSub === s}">${s === 'all' ? 'All subsystems' : `<i class="sw" style="--c:${col(s)};margin-right:6px"></i>${esc(subName(s))}`}</button>`).join('');
+  $$('#patEra button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.era === state.patEra)));
+  const order = id => id === 'x' ? 99 : SUBORDER.indexOf(id);
+  const list = D.patterns.filter(p => (state.patSub === 'all' || p.sub === state.patSub) && (state.patEra === 'all' || p.era === state.patEra)).sort((a, b) => order(a.sub) - order(b.sub));
+  const cols = CORPUS;
+  const cell = (p, id) => p.uses[id] ? `<td title="${esc(SYS[id].name + ': ' + p.uses[id])}"><span class="pt${(p.partial || []).includes(id) ? ' half' : ''}" style="--c:${col(p.sub)}"></span></td>` : '<td></td>';
+  const totals = cols.map(id => list.filter(p => p.uses[id]).length);
+  $('#mx').innerHTML = `<thead><tr><th>Pattern</th>${cols.map(id => `<th class="v">${esc(SYS[id].name)}</th>`).join('')}<th class="v">Systems</th></tr></thead><tbody>${list.map(p => `<tr data-prow="${p.id}"${p.id === state.pat ? ' class="on"' : ''}><td><span class="pn"><i class="sw" style="--c:${col(p.sub)}"></i>${esc(p.name)}${p.era === 'july' ? '<span class="badge new">July</span>' : ''}</span></td>${cols.map(id => cell(p, id)).join('')}<td><b>${Object.keys(p.uses).length}</b></td></tr>`).join('')}</tbody><tfoot><tr><td class="mute small">Patterns used, of ${list.length} shown</td>${totals.map(t => `<td><b>${t}</b></td>`).join('')}<td></td></tr></tfoot>`;
+  const p = D.patterns.find(x => x.id === state.pat) || list[0];
+  if (!p) { $('#patPanel').innerHTML = '<p class="mute">No pattern matches these filters.</p>'; return; }
+  $('#patPanel').innerHTML = `<div class="ph" style="--c:${col(p.sub)}"><span class="dn">${esc(subName(p.sub))} · ${p.era === 'july' ? 'new in July (Table 12)' : 'since April (Table 11)'}</span><h3>${esc(p.name)}</h3></div><h4>Problem</h4><p>${esc(p.problem)}</p><h4>Mechanism</h4><p>${esc(p.mechanism)}</p><h4>Who uses it, and how</h4><div class="uses">${Object.entries(p.uses).map(([id, n]) => `<div><b>${esc(SYS[id].name)}</b><span class="mute">${esc(n)}${(p.partial || []).includes(id) ? ' (partial)' : ''}</span></div>`).join('')}</div>${p.sub !== 'x' ? `<button type="button" class="go" data-go="subsystems" data-sub="${p.sub}">See it in ${esc(SUB[p.sub].name.toLowerCase())} →</button>` : ''}`;
+}
+$('#v-patterns').addEventListener('click', e => {
+  const s = e.target.closest('[data-ps]'); if (s) { state.patSub = s.dataset.ps; save(); renderPatterns(); return; }
+  const r = e.target.closest('[data-era]'); if (r) { state.patEra = r.dataset.era; save(); renderPatterns(); return; }
+  const row = e.target.closest('[data-prow]'); if (row) { state.pat = row.dataset.prow; save(); renderPatterns(); if (innerWidth <= 1180) $('#patPanel').scrollIntoView({behavior: 'smooth', block: 'start'}); }
+});
+renderers.patterns = renderPatterns;
+
+/* ---------- findings ---------- */
+renderers.findings = () => {
+  $('#thesis').textContent = D.source.thesis;
+  $('#obsList').innerHTML = D.observations.map(o => `<div class="obs"><span class="n">${o.n}</span><div><b>${esc(o.title)}</b>${o.revised ? '<span class="badge">revised in July</span>' : ''}<p class="mute">${esc(o.text)}</p><p class="small">${esc(o.section)} ${o.subs.map(s => `<button type="button" class="chip" data-go="subsystems" data-sub="${s}" style="margin-left:4px"><i class="sw" style="--c:${col(s)};margin-right:6px"></i>${esc(SUB[s].name)}</button>`).join('')}</p></div></div>`).join('');
+};
+
+/* ---------- trade-offs ---------- */
+const front = $('#front');
+function drawFront() {
+  const W = front.clientWidth, H = front.clientHeight;
+  if (!W || !H) return;
+  const l = 34, r = 14, t = 16, b = 34, iw = W - l - r, ih = H - t - b;
+  const f = x => x < 0.08 ? 0 : (1 - Math.exp(-(x - 0.08) * 7.5)) * 0.88;
+  const X = x => l + x * iw, Y = y => t + ih - y * ih;
+  const regions = [[0, 0.08, 'Floor'], [0.08, 0.42, 'Steep early gains'], [0.42, 1, 'Plateau']];
+  const fills = ['color-mix(in srgb,var(--dusk) 18%,transparent)', 'color-mix(in srgb,var(--rose) 14%,transparent)', 'color-mix(in srgb,var(--c-orch) 12%,transparent)'];
+  let o = regions.map((g, i) => `<rect x="${X(g[0])}" y="${t}" width="${X(g[1]) - X(g[0])}" height="${ih}" fill="${fills[i]}"/>`).join('');
+  if (W >= 480) o += regions.slice(1).map(g => `<text x="${X(g[0]) + 8}" y="${t + 18}" class="ntag" style="stroke:none">${g[2]}</text>`).join('');
+  let d = '';
+  for (let i = 0; i <= 120; i++) { const x = i / 120; d += (i ? 'L' : 'M') + X(x).toFixed(1) + ' ' + Y(f(x)).toFixed(1); }
+  o += `<path d="${d}" fill="none" stroke="var(--rose)" stroke-width="3.5"/>`;
+  o += `<line x1="${l}" y1="${t + ih}" x2="${l + iw}" y2="${t + ih}" stroke="var(--mute)"/><line x1="${l}" y1="${t}" x2="${l}" y2="${t + ih}" stroke="var(--mute)"/>`;
+  o += `<text x="${l + iw}" y="${H - 10}" text-anchor="end" class="ntag" style="stroke:var(--bg)">Scaffold complexity →</text>`;
+  o += `<text transform="translate(${l - 12},${t + ih}) rotate(-90)" class="ntag" style="stroke:var(--bg)">Task success →</text>`;
+  o += `<text x="${l + iw - 6}" y="${Y(f(1)) + 26}" text-anchor="end" class="ntag" style="stroke:var(--bg)">Conceptual, not measured</text>`;
+  front.innerHTML = o;
+}
+const frontRO = new ResizeObserver(drawFront);
+frontRO.observe(front);
+renderers.tradeoffs = () => {
+  $('#axes').innerHTML = D.tradeoffs.map(a => {
+    let body = '';
+    if (a.positions) {
+      const colsH = a.ticks.map((tk, i) => `<div class="col">${Object.entries(a.positions).filter(([, v]) => v === i).map(([id]) => `<button type="button" class="chip" data-go="harnesses" data-a="${id}">${esc(SYS[id].name)}</button>`).join('')}<span class="tick">${esc(tk)}</span></div>`).join('');
+      body = `<div class="ends"><span>${esc(a.left)}</span><span>${esc(a.right)}</span></div><div class="strip">${colsH}</div><p class="small mute">${esc(a.proxy)}</p>`;
+    } else if (a.examples) {
+      body = `<div class="ends"><span>${esc(a.left)}</span><span>${esc(a.right)}</span></div><div class="grid4" style="margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${a.examples.map(([id, t]) => `<div class="card"><b>${esc(SYS[id].name)}</b><p class="small mute">${esc(t)}</p></div>`).join('')}</div>`;
+    } else {
+      body = `<div class="ends"><span>${esc(a.left)}</span><span>${esc(a.right)}</span></div><p class="small mute">See the frontier below.</p>`;
+    }
+    return `<div class="block" style="margin-top:34px"><h3>Axis ${a.axis}: ${esc(a.left)} vs ${esc(a.right.toLowerCase())}</h3><p class="lede" style="font-size:16px">${esc(a.text)}</p>${body}</div>`;
+  }).join('');
+  const F = D.frontier;
+  $('#frontText').textContent = F.text + ' ' + F.status;
+  $('#frontLegend').textContent = 'Regions: ' + F.regions.join('; ') + '.';
+  const ab = F.ablation;
+  $('#ablHead').textContent = ab.headline + ' Source: ' + ab.source + '.';
+  const unit = 70 / 6;
+  $('#abl').innerHTML = ab.items.map(it => `<div class="r"><span class="small">${esc(it.label)}</span><div class="track"><div class="zl"></div><div class="bar" style="--c:${it.pp < 0 ? 'var(--c-safety)' : 'var(--c-ext)'};${it.pp < 0 ? `left:${30 - (-it.pp) * unit}%;width:${(-it.pp) * unit}%` : `left:30%;width:${it.pp * unit}%`}"></div></div><div class="val"><b>${it.pp > 0 ? '+' : '−'}${Math.abs(it.pp)} pp</b></div></div>`).join('');
+  $('#ablRead').textContent = ab.reading;
+  $('#varies').innerHTML = F.varies.map(v => `<li>${esc(v)}</li>`).join('');
+  drawFront();
+};
+
+/* ---------- evolution ---------- */
+const lin = $('#lin');
+let linOn = -1;
+function drawLin() {
+  const W = lin.clientWidth, H = lin.clientHeight;
+  if (!W || !H) return;
+  const E = D.evolution.lineage;
+  const ids = [...new Set(E.flatMap(e => [e.from, e.to]))];
+  const cx = W / 2, cy = H / 2, R = Math.min(W / 2 - 92, H / 2 - 40);
+  const P = {};
+  ids.forEach((id, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / ids.length; P[id] = {x: cx + R * Math.cos(a), y: cy + R * Math.sin(a), a}; });
+  let o = `<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker><marker id="ahOn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--rose)"/></marker></defs>`;
+  E.forEach((e, i) => {
+    const a = P[e.from], b = P[e.to];
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+    const sx = a.x + dx / len * 12, sy = a.y + dy / len * 12, ex = b.x - dx / len * 14, ey = b.y - dy / len * 14;
+    const mx = (sx + ex) / 2 + (cy - (sy + ey) / 2) * 0.18, my = (sy + ey) / 2 - (cx - (sx + ex) / 2) * 0.18;
+    o += `<path class="edge${i === linOn ? ' on' : ''}" d="M${sx} ${sy} Q${mx} ${my} ${ex} ${ey}" marker-end="url(#${i === linOn ? 'ahOn' : 'ah'})"/>`;
+  });
+  ids.forEach(id => {
+    const p = P[id], right = Math.cos(p.a) > 0.2, left = Math.cos(p.a) < -0.2;
+    const tx = p.x + (right ? 14 : left ? -14 : 0), ty = p.y + (right || left ? 5 : Math.sin(p.a) > 0 ? 26 : -16);
+    o += `<circle cx="${p.x}" cy="${p.y}" r="9" fill="var(--rose)"/><text x="${tx}" y="${ty}" text-anchor="${right ? 'start' : left ? 'end' : 'middle'}" class="nt">${esc(SYS[id].name)}</text>`;
+  });
+  lin.innerHTML = o;
+}
+const linRO = new ResizeObserver(drawLin);
+linRO.observe(lin);
+$('#linList').addEventListener('mouseover', e => { const b = e.target.closest('[data-e]'); if (b && +b.dataset.e !== linOn) { linOn = +b.dataset.e; drawLin(); } });
+$('#linList').addEventListener('focusin', e => { const b = e.target.closest('[data-e]'); if (b) { linOn = +b.dataset.e; drawLin(); } });
+$('#linList').addEventListener('mouseleave', () => { linOn = -1; drawLin(); });
+function dumbRow(label, a, j, max, right) {
+  return `<div class="r"><span class="small">${esc(label)}</span><div class="track" style="background:none"><div class="seg2" style="left:${a / max * 100}%;width:${(j - a) / max * 100}%"></div><span class="p a" style="left:${a / max * 100}%"></span><span class="p j" style="left:${j / max * 100}%"></span></div><div class="val"><b>${right}</b></div></div>`;
+}
+renderers.evolution = () => {
+  const V = D.evolution;
+  $('#moves').innerHTML = V.movements.map(m => `<div class="card"><h4>${esc(m.title)}</h4><p class="small mute">${esc(m.text)}</p></div>`).join('');
+  $('#diff').innerHTML = V.diffusion.map(d => dumbRow(d.label, d.april, d.july, 4, `${d.april} → ${d.july}`)).join('') + `<p class="small mute"><span class="dot" style="border-width:3px"></span> April &nbsp; <span class="dot done"></span> July</p>`;
+  $('#grow').innerHTML = V.growth.map(g => dumbRow(`${SYS[g.system].name} (${g.unit})`, g.april, g.july, g.july * 1.05, `${g.april}K → ${g.july >= 1000 ? (g.july / 1000).toFixed(2) + 'M' : g.july + 'K'}`) + `<p class="small mute" style="margin:0 0 6px">${esc(g.extra)}</p>`).join('');
+  $('#linList').innerHTML = V.lineage.map((e, i) => `<button type="button" data-e="${i}"><b>${esc(SYS[e.from].name)} → ${esc(SYS[e.to].name)}</b> <span class="mute">${esc(e.what)}</span></button>`).join('');
+  const C = V.commitRule;
+  $('#commitTitle').textContent = C.title;
+  $('#commit').innerHTML = `<p class="mute">${esc(C.april)} By July it had split:</p>` + C.july.map(k => `<div class="lvl"><div><b>${esc(k.stance)}</b><p>${esc(k.note)}</p></div><div class="chips">${k.systems.map(id => `<span class="chip">${esc(SYS[id].name)}</span>`).join('')}</div></div>`).join('') + `<p><b>${esc(C.floor)}</b></p>`;
+  const M = V.merger;
+  $('#mergeTitle').textContent = M.title;
+  $('#merge').innerHTML = `<div><h4>Harness → framework</h4>${M.toFramework.map(x => `<p class="small"><b>${esc(x.name)}.</b> <span class="mute">${esc(x.text)}</span></p>`).join('')}</div><div><h4>Framework → harness</h4>${M.toHarness.map(x => `<p class="small"><b>${esc(x.name)}.</b> <span class="mute">${esc(x.text)}</span></p>`).join('')}</div>`;
+  $('#signals').innerHTML = V.signals.map(s => `<div class="card"><h4>${esc(s.title)}</h4><p class="small mute">${esc(s.text)}</p></div>`).join('');
+  $('#future').innerHTML = V.futureWork.map(f => `<li>${esc(f)}</li>`).join('');
+  drawLin();
+};
+
+/* ---------- build ---------- */
+const DG = D.designer;
+function optOf(dim, oid) { return dim.options.find(o => o.id === oid) || dim.options[0]; }
+function renderBuild() {
+  $('#dims').innerHTML = DG.dims.map(d => { const ch = optOf(d, state.sketch[d.id]); return `<fieldset class="dim"><legend><i class="sw" style="--c:${col(d.sub)}"></i>${esc(d.label)}</legend><div class="seg">${d.options.map(o => `<button type="button" data-dim="${d.id}" data-opt="${o.id}" aria-pressed="${o.id === ch.id}">${esc(o.label)}</button>`).join('')}</div><p class="dnote">${esc(ch.note)}</p></fieldset>`; }).join('');
+  const scores = CORPUS.map(id => ({id, hits: DG.dims.filter(d => optOf(d, state.sketch[d.id]).systems.includes(id))})).sort((a, b) => b.hits.length - a.hits.length);
+  const n = DG.dims.length;
+  $('#nearNote').textContent = DG.note;
+  $('#near').innerHTML = scores.slice(0, 5).map(s => `<div class="r"><span class="small"><b>${esc(SYS[s.id].name)}</b></span><div class="track"><div class="bar" style="--c:var(--rose);width:${s.hits.length / n * 100}%"></div></div><div class="val"><b>${s.hits.length}/${n}</b></div></div>`).join('');
+  const top = scores[0];
+  $('#nearDetail').innerHTML = `<h4>Shared with ${esc(SYS[top.id].name)}</h4><p class="small mute">${top.hits.map(d => esc(d.label)).join(', ') || 'Nothing yet'}</p><p class="small">${esc(SYS[top.id].signature)}</p><button type="button" class="chip" data-go="harnesses" data-a="${top.id}">Compare ${esc(SYS[top.id].name)} →</button>`;
+  $('#recList').innerHTML = SUBORDER.map(sid => { const rs = D.recommendations.filter(r => r.sub === sid); if (!rs.length) return ''; return `<h4 style="margin-top:26px;display:flex;gap:8px;align-items:center"><i class="sw" style="--c:${col(sid)}"></i>${esc(SUB[sid].name)}</h4>` + rs.map(r => `<div class="obs"><span class="n">${r.n}</span><div><b>${esc(r.title)}</b>${r.mvh ? '<span class="badge new">in the 90-line scaffold</span>' : ''}<p class="small mute">${esc(r.evidence)}</p>${r.when ? `<p class="small">${esc(r.when)}</p>` : ''}</div></div>`).join(''); }).join('');
+  $('#mvhTitle').textContent = D.mvh.title;
+  $('#mvhNote').textContent = D.mvh.note;
+  $('#mvh').innerHTML = D.mvh.blocks.map(b => `<h4>${esc(b.label)} ${b.recs.map(r => `<span class="badge">Rec. ${r}</span>`).join('')}</h4><pre><code>${esc(b.code)}</code></pre>`).join('');
+}
+$('#v-build').addEventListener('click', e => {
+  const b = e.target.closest('[data-dim]');
+  if (b) { state.sketch[b.dataset.dim] = b.dataset.opt; save(); renderBuild(); return; }
+});
+$('#skReset').addEventListener('click', () => { state.sketch = {...DG.start}; save(); renderBuild(); });
+function copyText(btn, text) {
+  const old = btn.textContent;
+  const done = msg => { btn.textContent = msg; setTimeout(() => { btn.textContent = old; }, 1600); };
+  try { navigator.clipboard.writeText(text).then(() => done('Copied'), () => done('Copy blocked')); } catch (e) { done('Copy blocked'); }
+}
+$('#skCopy').addEventListener('click', e => {
+  const sketch = Object.fromEntries(DG.dims.map(d => [d.id, optOf(d, state.sketch[d.id]).label]));
+  copyText(e.currentTarget, JSON.stringify({source: D.source.id, sketch}, null, 2));
+});
+$('#mvhCopy').addEventListener('click', e => copyText(e.currentTarget, D.mvh.blocks.map(b => b.code).join('\n\n')));
+renderers.build = renderBuild;
+
+/* ---------- glossary ---------- */
+function renderGloss() {
+  const q = $('#glossQ').value.trim().toLowerCase();
+  $('#glossList').innerHTML = D.glossary.filter(g => !q || (g.term + ' ' + g.def).toLowerCase().includes(q)).map(g => `<dt>${esc(g.term)}</dt><dd>${esc(g.def)}</dd>`).join('') || '<dd>No matching term.</dd>';
+}
+$('#glossOpen').addEventListener('click', () => { $('#gloss').hidden = false; renderGloss(); $('#glossQ').focus(); });
+$('#glossClose').addEventListener('click', () => { $('#gloss').hidden = true; $('#glossOpen').focus(); });
+$('#glossQ').addEventListener('input', renderGloss);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#gloss').hidden) { $('#gloss').hidden = true; $('#glossOpen').focus(); } });
+
+route();
+}
+</script>
+</body>
+</html>
