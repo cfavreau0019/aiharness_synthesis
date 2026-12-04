@@ -8,11 +8,20 @@ Planned stages: literature → structured extractions → knowledge graph → le
 
 | Path | What it is |
 |---|---|
-| `data/sources/barbaste2026.json` | Structured extraction of Barbaste et al., *Harness Engineering* (arXiv 2609.00006, July 2026). This is the canonical content. |
-| `viz/harness-explorer/` | Interactive explorer built from that extraction (`index.html` + generated `data.js`). |
-| `scripts/build_viz_data.py` | Regenerates `viz/harness-explorer/data.js` from the JSON. Run it after editing the extraction. |
+| `data/sources/barbaste2026.json` | Structured extraction of Barbaste et al., *Harness Engineering* (arXiv 2609.00006, July 2026). The base: it defines the explorer's frame. |
+| `data/sources/registry.json` | Ledger of every source considered: integrated, excluded (with the reason) or queued, plus the search settings. |
+| `data/sources/OVERLAY.md` | The format for sources after the base, and what the build checks. |
+| `viz/harness-explorer/` | Interactive explorer built from the sources (`index.html` + generated `data.js`). |
+| `scripts/build_viz_data.py` | Validates the sources, merges the base and overlays, and writes `viz/harness-explorer/data.js`. `--check` validates only. |
+| `.claude/agents/harness-research-curator.md` | Claude Code subagent that brings new research in (see below). |
 
 Open `viz/harness-explorer/index.html` directly in a browser, or serve the folder with `python -m http.server 8765 --directory viz/harness-explorer`.
+
+## Bringing in new research
+
+Later sources are **overlays**: each is a file `data/sources/<id>.json` that adds systems, patterns, evidence that a system uses an existing pattern, findings, lineage, glossary terms and quizzes. The base file is never edited. A finding records its stance toward what is already there (`new`, `supports`, `extends`, `qualifies`, `contradicts`) and which observations, recommendations, patterns or systems it bears on. The build tags every added item with its source, and the explorer shows a badge for it. The explorer also gains a "Later sources" filter on the pattern matrix, a "What later sources add" block in Findings and on each subsystem page, and a source list in the footer. None of these appear until an overlay exists.
+
+The `harness-research-curator` subagent does this work. It reads the queue and any URLs you give it, otherwise searches for work since the last run. It triages each source against inclusion criteria, maps the source's patterns onto the existing catalog before adding new ones, writes the overlay, updates the registry and rebuilds. It doesn't commit, so the diff is yours to review. It handles at most five sources per run unless told otherwise. Ask for it in Claude Code by name, for example: "Use the harness-research-curator agent on https://arxiv.org/abs/…". To queue a paper for later, add `{"url": "…", "note": "…"}` to `queue` in the registry.
 
 ## The extraction (not yet a knowledge graph)
 
@@ -25,7 +34,7 @@ The JSON follows the paper's own organization, and every record has a stable id,
 - `designer`: design dimensions with options mapped to the systems that take them. This seeds the future harness-design GUI.
 - `quizzes`: retrieval-practice questions, keyed by explorer view.
 
-Edges already implied by the data: system → implements → pattern; pattern → belongs to → subsystem; recommendation → targets → subsystem; recommendation → cites → system; observation → concerns → subsystem; system → borrowed from → system (`evolution.lineage`).
+Edges already implied by the data: system → implements → pattern; pattern → belongs to → subsystem; recommendation → targets → subsystem; recommendation → cites → system; observation → concerns → subsystem; system → borrowed from → system (`evolution.lineage`). Overlays add finding → {supports, extends, qualifies, contradicts} → observation, recommendation, pattern or finding, and item → asserted by → source, with a locator.
 
 Caveats carried from the paper: versions, tool counts and line counts are July 2026 pins and go stale fast. SWE-bench figures are self-reported and not comparable across systems. The "problem it solves" fields are paraphrase, not quotation.
 

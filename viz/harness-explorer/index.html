@@ -140,6 +140,10 @@ td.sys{font-weight:600;white-space:nowrap}
 .pcard span{font-size:14px;color:var(--mute)}
 .badge{display:inline-block;font-size:13px;border:1px solid var(--line);border-radius:999px;padding:1px 9px;color:var(--mute);margin-left:6px;white-space:nowrap}
 .badge.new{border-color:var(--rose);color:var(--rose)}
+.badge.later{border-color:var(--dusk);color:var(--ink);background:color-mix(in srgb,var(--dusk) 22%,transparent)}
+.badge.st-contradicts,.badge.st-qualifies{border-color:var(--rose);color:var(--rose)}
+#srcList ol{margin:6px 0 0;padding-left:1.4em}
+#srcList li{margin:4px 0}
 .obs{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:4px 16px;padding:16px 0;border-top:1px solid var(--line)}
 .obs .n{font-family:"Inter Tight",sans-serif;font-weight:300;font-size:36px;line-height:1;color:var(--rose)}
 .obs b{font-size:17px}
@@ -226,7 +230,7 @@ footer{border-top:1px solid var(--line);padding:24px 0 40px;font-size:13.5px;col
   <div class="wrap">
     <div class="brand">
       <h1>Harness Anatomy Explorer</h1>
-      <span class="src">From Barbaste et al., <a href="https://arxiv.org/abs/2609.00006">Harness Engineering</a> (arXiv 2609.00006, July 2026) · <button class="glossbtn" id="glossOpen" type="button">Glossary</button></span>
+      <span class="src">From Barbaste et al., <a href="https://arxiv.org/abs/2609.00006">Harness Engineering</a> (arXiv 2609.00006, July 2026)<span id="laterSrc"></span> · <button class="glossbtn" id="glossOpen" type="button">Glossary</button></span>
     </div>
     <nav class="nav" id="nav" aria-label="Learning path"></nav>
   </div>
@@ -294,12 +298,12 @@ footer{border-top:1px solid var(--line);padding:24px 0 40px;font-size:13.5px;col
   <section class="view" id="v-patterns" data-view="patterns" hidden>
     <div class="vhead"><div>
       <h2>29 recurring patterns, and who uses them</h2>
-      <p class="lede">Seventeen patterns carried over from April and twelve new in July (Tables 11 and 12). Each row is a reusable answer to a recurring problem. Select a row to see the problem, the mechanism and each system's variant.</p>
+      <p class="lede">Seventeen patterns carried over from April and twelve new in July (Tables 11 and 12). Each row is a reusable answer to a recurring problem. Select a row to see the problem, the mechanism and each system's variant.<span id="patLater"></span></p>
     </div></div>
     <div class="lens" style="margin-bottom:14px">
       <div class="seg" id="patSub" role="group" aria-label="Subsystem filter"></div>
       <div class="seg" id="patEra" role="group" aria-label="Edition filter">
-        <button type="button" data-era="all">All</button><button type="button" data-era="april">Since April</button><button type="button" data-era="july">New in July</button>
+        <button type="button" data-era="all">All</button><button type="button" data-era="april">Since April</button><button type="button" data-era="july">New in July</button><button type="button" data-era="later" hidden>Later sources</button>
       </div>
     </div>
     <div class="mxgrid">
@@ -319,6 +323,7 @@ footer{border-top:1px solid var(--line);padding:24px 0 40px;font-size:13.5px;col
       <div class="card"><div class="big">0<small> of 11</small></div><p><b>retrieve code with vector embeddings.</b> Retrieval runs on ripgrep, glob, tree-sitter and auto-discovered Markdown files; embeddings appear only for chat memory.</p></div>
     </div>
     <div class="block"><h3>The observations</h3><p class="mute small">Three were revised in place after the April edition, on evidence that did not exist or could not be seen ninety days earlier.</p><div id="obsList"></div></div>
+    <div class="block" id="laterBlock" hidden><h3>What later sources add</h3><p class="mute small">Findings from sources published after the paper. Each is marked with how it relates to what the paper found: new, supports, extends, qualifies or contradicts.</p><div id="laterList"></div></div>
     <div id="q-findings"></div>
   </section>
 
@@ -403,6 +408,7 @@ footer{border-top:1px solid var(--line);padding:24px 0 40px;font-size:13.5px;col
 <footer><div class="wrap">
   <p>Source: P. Barbaste, T. Darrigol, G. Vu, T. Wiltberger, "Harness Engineering: Anatomy, Architecture, and Evolution of Coding Agents — A Source-Code Study of Eleven Systems", arXiv 2609.00006, July 2026, CC BY 4.0. Content is paraphrased; the "problem it solves" framings are this explorer's wording of the paper's material.</p>
   <p>Versions, tool counts and line counts are the paper's July 2026 pins and date quickly. SWE-bench figures are the systems' own April 2026 reports, on different models and settings, and are not comparable. The paper does not benchmark or rank.</p>
+  <div id="srcList" hidden></div>
 </div></footer>
 
 <script src="data.js"></script>
@@ -418,6 +424,28 @@ const CORPUS = D.systems.filter(s => s.kind !== 'meta').map(s => s.id);
 const col = id => `var(--c-${id})`;
 const subName = id => id === 'x' ? 'Cross-cutting' : SUB[id].name;
 const SUBORDER = ['loop', 'llm', 'tools', 'memory', 'safety', 'orch', 'ext'];
+/* provenance: the base paper frames everything; later sources are overlays tagged with src */
+const SOURCES = D.sources || [{id: D.source.id}];
+const SRC = Object.fromEntries(SOURCES.map(s => [s.id, s]));
+const BASE = SOURCES[0].id;
+const LATER = SOURCES.slice(1);
+const FINDINGS = D.findings || [];
+const sysD = (y, id) => y.d[id] || `No source yet describes how ${y.name} handles this.`;
+const isLater = it => !!(it && it.src && it.src !== BASE);
+const srcBadge = (it, loc) => isLater(it) ? `<span class="badge later" title="${esc(SRC[it.src].title + (loc ? ' · ' + loc : ''))}">${esc(SRC[it.src].short)}</span>` : '';
+const relName = r => r.type === 'observation' ? `Observation ${r.id}` : r.type === 'recommendation' ? `Recommendation ${r.id}` : r.type === 'pattern' ? (D.patterns.find(p => p.id === r.id) || {}).name : r.type === 'system' ? SYS[r.id].name : (FINDINGS.find(f => f.id === r.id) || {}).title;
+function findingHTML(f, full) {
+  const rel = f.relates.map(r => r.type === 'pattern' ? `<button type="button" class="chip" data-go="patterns" data-pat="${r.id}" style="margin:0 4px 4px 0">${esc(relName(r))}</button>` : r.type === 'system' ? `<button type="button" class="chip" data-go="harnesses" data-a="${r.id}" style="margin:0 4px 4px 0">${esc(relName(r))}</button>` : `<span class="chip" style="margin:0 4px 4px 0">${esc(relName(r))}</span>`).join('');
+  const subs = full ? f.subs.map(s => `<button type="button" class="chip" data-go="subsystems" data-sub="${s}" style="margin:0 4px 4px 0"><i class="sw" style="--c:${col(s)};margin-right:6px"></i>${esc(SUB[s].name)}</button>`).join('') : '';
+  return `<div class="obs"><span class="n" style="font-size:15px;line-height:1.6">${esc(f.stance)}</span><div><b>${esc(f.title)}</b>${srcBadge(f, f.loc)}${f.stance === 'contradicts' || f.stance === 'qualifies' ? `<span class="badge st-${f.stance}">${f.stance} the paper</span>` : ''}<p class="${full ? 'mute' : 'small mute'}">${esc(f.text)}</p>${rel || subs ? `<p class="small">${subs}${rel}</p>` : ''}</div></div>`;
+}
+if (LATER.length) {
+  $('#laterSrc').innerHTML = ` · <button type="button" class="glossbtn" id="srcJump">+ ${LATER.length} later source${LATER.length > 1 ? 's' : ''}</button>`;
+  $('#srcJump').addEventListener('click', () => $('#srcList').scrollIntoView({behavior: 'smooth', block: 'start'}));
+  const sl = $('#srcList');
+  sl.hidden = false;
+  sl.innerHTML = `<p><b>Later sources layered on the paper.</b> Items they add carry their badge.</p><ol>${LATER.map(s => `<li><a href="${esc(s.url)}">${esc(s.title)}</a>${s.authors ? ' · ' + esc(s.authors.slice(0, 3).join(', ') + (s.authors.length > 3 ? ' et al.' : '')) : ''}${s.venue ? ' · ' + esc(s.venue) : ''}${s.date ? ', ' + esc(s.date) : ''}${s.license ? ' · ' + esc(s.license) : ''}${s.summary ? `<br><span>${esc(s.summary)}</span>` : ''}</li>`).join('')}</ol>`;
+}
 const OV = {loop:'Infer, act, observe, stop', llm:'Protocols, prompts, caching', tools:'What the agent can do', memory:'Ration the context window', safety:'Run, ask or forbid', orch:'Spawn and coordinate', ext:'Let others add capability'};
 const VIEWS = [
   {id:'anatomy', stage:'Orient', name:'Anatomy', what:'Name the parts (§2)'},
@@ -435,6 +463,11 @@ const store = {
   set(k, v) { try { localStorage.setItem('hae:' + k, JSON.stringify(v)); } catch (e) {} }
 };
 const state = Object.assign({lens:'overview', anatSel:'loop', sub:'loop', subSys:null, cmpA:'mini-swe', cmpB:'codex', patSub:'all', patEra:'all', pat:'deferred-loading', sketch:{...D.designer.start}, reveal:{}}, store.get('state', {}));
+/* saved state can name items a rebuilt data.js no longer has */
+if (!['overview', 'minimal', 'maximal'].includes(state.lens) && !SYS[state.lens]) state.lens = 'overview';
+if (!SYS[state.cmpA]) state.cmpA = 'mini-swe';
+if (!SYS[state.cmpB]) state.cmpB = 'codex';
+if (!SUB[state.sub]) state.sub = 'loop';
 const answers = store.get('answers', {});
 const seen = store.get('seen', {});
 const save = () => store.set('state', state);
@@ -585,7 +618,7 @@ function renderAnatPanel() {
   if (L === 'overview') lens = `<h4>Minimal and maximal forms</h4>${minmaxHTML(s)}`;
   else if (L === 'minimal') lens = `<h4>Minimal form · ${esc(SYS[s.minimal.system].name)}</h4><p>${esc(s.minimal.text)}</p>`;
   else if (L === 'maximal') lens = `<h4>Maximal form</h4>${s.maximal.map(m => `<p><b>${esc(SYS[m.system].name)}:</b> ${esc(m.text)}</p>`).join('')}`;
-  else { const y = SYS[L]; lens = `<h4>In ${esc(y.name)}</h4><p>${esc(y.d[id])}</p>`; }
+  else { const y = SYS[L]; lens = `<h4>In ${esc(y.name)}</h4><p>${esc(sysD(y, id))}</p>`; }
   p.innerHTML = `<div class="ph" style="--c:${col(id)}"><span class="dn">${esc(s.d)} · ${esc(s.section)}</span><h3>${esc(s.name)}</h3></div><p class="role">${esc(s.role)}</p><h4>The problem it solves</h4><p>${esc(s.problem)}</p>${lens}<button type="button" class="go" data-go="subsystems" data-sub="${id}">Dissect ${esc(s.name.toLowerCase())} →</button>`;
 }
 function syncLens() {
@@ -619,7 +652,7 @@ function spectrumHTML(s) {
   }
   if (state.subSys && SYS[state.subSys]) {
     const y = SYS[state.subSys];
-    h += `<div class="sysnote"><b>${esc(y.name)}</b> <span class="mute small">${esc(y.vendor)}</span><p>${esc(y.d[s.id])}</p><button type="button" class="chip" data-go="harnesses" data-a="${y.id}">Open ${esc(y.name)} in the comparison →</button></div>`;
+    h += `<div class="sysnote"><b>${esc(y.name)}</b> <span class="mute small">${esc(y.vendor)}</span><p>${esc(sysD(y, s.id))}</p><button type="button" class="chip" data-go="harnesses" data-a="${y.id}">Open ${esc(y.name)} in the comparison →</button></div>`;
   } else {
     h += `<p class="small mute" style="margin-top:12px">Select any system to read how it implements this subsystem.</p>`;
   }
@@ -635,6 +668,7 @@ function renderSub() {
   const pats = D.patterns.filter(p => p.sub === s.id);
   const obs = D.observations.filter(o => o.subs.includes(s.id));
   const recs = D.recommendations.filter(r => r.sub === s.id);
+  const later = FINDINGS.filter(f => f.subs.includes(s.id));
   const rev = state.reveal[s.id];
   $('#subBody').innerHTML = `
   <div class="vhead" style="--c:${c}"><div class="ph" style="--c:${c}"><span class="dn">${esc(s.d)} · paper ${esc(s.section)}</span><h2>${esc(s.name)}</h2><p class="lede">${esc(s.role)}</p></div></div>
@@ -645,13 +679,13 @@ function renderSub() {
   <div class="block grid2"><div>${spectrumHTML(s)}</div>
     <div><h3>Contrasting cases: minimal versus maximal</h3>${minmaxHTML(s)}
       <h4 style="margin-top:26px">Patterns in this subsystem</h4>
-      <div class="pcards">${pats.map(p => `<button type="button" class="pcard" data-go="patterns" data-pat="${p.id}"><b>${esc(p.name)}${p.era === 'july' ? '<span class="badge new">new in July</span>' : ''}</b><span>${esc(p.problem)}</span></button>`).join('') || '<p class="mute small">None catalogued.</p>'}</div>
+      <div class="pcards">${pats.map(p => `<button type="button" class="pcard" data-go="patterns" data-pat="${p.id}"><b>${esc(p.name)}${p.era === 'july' ? '<span class="badge new">new in July</span>' : ''}${srcBadge(p)}</b><span>${esc(p.problem)}</span></button>`).join('') || '<p class="mute small">None catalogued.</p>'}</div>
     </div></div>
   <div class="block">${tableHTML(s)}</div>
   <div class="block grid2">
     <div><h3>What the paper observed</h3>${obs.map(o => `<div class="obs"><span class="n">${o.n}</span><div><b>${esc(o.title)}</b>${o.revised ? '<span class="badge">revised in July</span>' : ''}<p class="small mute">${esc(o.text)}</p></div></div>`).join('') || '<p class="mute">No observation is specific to this subsystem.</p>'}</div>
     <div class="recs"><h3>What the paper recommends</h3>${recs.map(r => `<div class="obs"><span class="n">${r.n}</span><div><b>${esc(r.title)}</b><p class="small mute">${esc(r.when)}</p></div></div>`).join('') || '<p class="mute">No recommendation targets this subsystem.</p>'}</div>
-  </div>`;
+  </div>${later.length ? `<div class="block"><h3>What later sources add</h3>${later.map(f => findingHTML(f, false)).join('')}</div>` : ''}`;
 }
 $('#v-subsystems').addEventListener('click', e => {
   const t = e.target.closest('[data-subtab]');
@@ -685,12 +719,12 @@ function renderHarnesses() {
     <div class="scroll"><table class="cmp stack"><thead><tr><th></th><th>${esc(A.name)}</th><th>${esc(B.name)}</th></tr></thead><tbody>
     ${facts.map(f => `<tr><td data-l="">${f[0]}</td><td data-l="${esc(A.name)}">${esc(A[f[1]])}</td><td data-l="${esc(B.name)}">${esc(B[f[1]])}</td></tr>`).join('')}
     <tr><td data-l="">SWE-bench Verified (self-reported, not comparable)</td><td data-l="${esc(A.name)}">${esc(A.swe || 'None published comparably')}</td><td data-l="${esc(B.name)}">${esc(B.swe || 'None published comparably')}</td></tr>
-    ${SUBORDER.map(id => `<tr><td data-l=""><i class="sw" style="--c:${col(id)};margin-right:6px"></i>${esc(SUB[id].name)}</td><td data-l="${esc(A.name)}">${esc(A.d[id])}</td><td data-l="${esc(B.name)}">${esc(B.d[id])}</td></tr>`).join('')}
+    ${SUBORDER.map(id => `<tr><td data-l=""><i class="sw" style="--c:${col(id)};margin-right:6px"></i>${esc(SUB[id].name)}</td><td data-l="${esc(A.name)}">${esc(sysD(A, id))}</td><td data-l="${esc(B.name)}">${esc(sysD(B, id))}</td></tr>`).join('')}
     ${A.caveat || B.caveat ? `<tr><td data-l="">Caveat</td><td data-l="${esc(A.name)}" class="mute">${esc(A.caveat || '')}</td><td data-l="${esc(B.name)}" class="mute">${esc(B.caveat || '')}</td></tr>` : ''}
     </tbody></table></div>
     <h3 style="margin-top:30px">Patterns from the catalog they share</h3>
     <div class="venn"><div class="card"><h4>Only ${esc(A.name)} · ${oa.length}</h4>${pl(oa)}</div><div class="card"><h4>Both · ${both.length}</h4>${pl(both)}</div><div class="card"><h4>Only ${esc(B.name)} · ${ob.length}</h4>${pl(ob)}</div></div>`;
-  $('#sysCards').innerHTML = D.systems.map(s => `<button type="button" class="scard" data-card="${s.id}"><b>${esc(s.name)}${s.kind === 'contrast' ? '<span class="badge">contrast point</span>' : s.kind === 'meta' ? '<span class="badge">meta-harness</span>' : ''}</b><span class="facts"><span>${esc(s.vendor)}</span><span>${esc(s.lang)}</span><span>${esc(s.scale)}</span><span>${esc(s.tools)} tools</span></span><span class="sig">${esc(s.signature)}</span></button>`).join('');
+  $('#sysCards').innerHTML = D.systems.map(s => `<button type="button" class="scard" data-card="${s.id}"><b>${esc(s.name)}${s.kind === 'contrast' ? '<span class="badge">contrast point</span>' : s.kind === 'meta' ? '<span class="badge">meta-harness</span>' : ''}${srcBadge(s)}</b><span class="facts"><span>${esc(s.vendor)}</span><span>${esc(s.lang)}</span><span>${esc(s.scale)}</span><span>${esc(s.tools)} tools</span></span><span class="sig">${esc(s.signature)}</span></button>`).join('');
 }
 $('#v-harnesses').addEventListener('change', e => {
   if (e.target.id === 'cmpA') state.cmpA = e.target.value;
@@ -709,16 +743,20 @@ renderers.harnesses = renderHarnesses;
 function renderPatterns() {
   const subs = ['all', ...SUBORDER, 'x'];
   $('#patSub').innerHTML = subs.map(s => `<button type="button" data-ps="${s}" aria-pressed="${state.patSub === s}">${s === 'all' ? 'All subsystems' : `<i class="sw" style="--c:${col(s)};margin-right:6px"></i>${esc(subName(s))}`}</button>`).join('');
+  const nLater = D.patterns.filter(isLater).length;
+  $('#patEra [data-era="later"]').hidden = !nLater;
+  $('#patLater').textContent = nLater ? ` ${nLater} more pattern${nLater > 1 ? 's' : ''} come${nLater > 1 ? '' : 's'} from later sources, marked with the source's name.` : '';
+  if (state.patEra === 'later' && !nLater) state.patEra = 'all';
   $$('#patEra button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.era === state.patEra)));
   const order = id => id === 'x' ? 99 : SUBORDER.indexOf(id);
   const list = D.patterns.filter(p => (state.patSub === 'all' || p.sub === state.patSub) && (state.patEra === 'all' || p.era === state.patEra)).sort((a, b) => order(a.sub) - order(b.sub));
   const cols = CORPUS;
   const cell = (p, id) => p.uses[id] ? `<td title="${esc(SYS[id].name + ': ' + p.uses[id])}"><span class="pt${(p.partial || []).includes(id) ? ' half' : ''}" style="--c:${col(p.sub)}"></span></td>` : '<td></td>';
   const totals = cols.map(id => list.filter(p => p.uses[id]).length);
-  $('#mx').innerHTML = `<thead><tr><th>Pattern</th>${cols.map(id => `<th class="v">${esc(SYS[id].name)}</th>`).join('')}<th class="v">Systems</th></tr></thead><tbody>${list.map(p => `<tr data-prow="${p.id}"${p.id === state.pat ? ' class="on"' : ''}><td><span class="pn"><i class="sw" style="--c:${col(p.sub)}"></i>${esc(p.name)}${p.era === 'july' ? '<span class="badge new">July</span>' : ''}</span></td>${cols.map(id => cell(p, id)).join('')}<td><b>${Object.keys(p.uses).length}</b></td></tr>`).join('')}</tbody><tfoot><tr><td class="mute small">Patterns used, of ${list.length} shown</td>${totals.map(t => `<td><b>${t}</b></td>`).join('')}<td></td></tr></tfoot>`;
+  $('#mx').innerHTML = `<thead><tr><th>Pattern</th>${cols.map(id => `<th class="v">${esc(SYS[id].name)}</th>`).join('')}<th class="v">Systems</th></tr></thead><tbody>${list.map(p => `<tr data-prow="${p.id}"${p.id === state.pat ? ' class="on"' : ''}><td><span class="pn"><i class="sw" style="--c:${col(p.sub)}"></i>${esc(p.name)}${p.era === 'july' ? '<span class="badge new">July</span>' : ''}${srcBadge(p)}</span></td>${cols.map(id => cell(p, id)).join('')}<td><b>${Object.keys(p.uses).length}</b></td></tr>`).join('')}</tbody><tfoot><tr><td class="mute small">Patterns used, of ${list.length} shown</td>${totals.map(t => `<td><b>${t}</b></td>`).join('')}<td></td></tr></tfoot>`;
   const p = D.patterns.find(x => x.id === state.pat) || list[0];
   if (!p) { $('#patPanel').innerHTML = '<p class="mute">No pattern matches these filters.</p>'; return; }
-  $('#patPanel').innerHTML = `<div class="ph" style="--c:${col(p.sub)}"><span class="dn">${esc(subName(p.sub))} · ${p.era === 'july' ? 'new in July (Table 12)' : 'since April (Table 11)'}</span><h3>${esc(p.name)}</h3></div><h4>Problem</h4><p>${esc(p.problem)}</p><h4>Mechanism</h4><p>${esc(p.mechanism)}</p><h4>Who uses it, and how</h4><div class="uses">${Object.entries(p.uses).map(([id, n]) => `<div><b>${esc(SYS[id].name)}</b><span class="mute">${esc(n)}${(p.partial || []).includes(id) ? ' (partial)' : ''}</span></div>`).join('')}</div>${p.sub !== 'x' ? `<button type="button" class="go" data-go="subsystems" data-sub="${p.sub}">See it in ${esc(SUB[p.sub].name.toLowerCase())} →</button>` : ''}`;
+  $('#patPanel').innerHTML = `<div class="ph" style="--c:${col(p.sub)}"><span class="dn">${esc(subName(p.sub))} · ${isLater(p) ? `from ${esc(SRC[p.src].short)}${p.loc ? ', ' + esc(p.loc) : ''}` : p.era === 'july' ? 'new in July (Table 12)' : 'since April (Table 11)'}</span><h3>${esc(p.name)}</h3></div><h4>Problem</h4><p>${esc(p.problem)}</p><h4>Mechanism</h4><p>${esc(p.mechanism)}</p><h4>Who uses it, and how</h4><div class="uses">${Object.entries(p.uses).map(([id, n]) => `<div><b>${esc(SYS[id].name)}</b><span class="mute">${esc(n)}${(p.partial || []).includes(id) ? ' (partial)' : ''}</span>${p.cite && p.cite[id] ? srcBadge({src: p.cite[id]}) : ''}</div>`).join('')}${(p.also || []).map(a => `<div><b>${esc(SYS[a.system].name)}</b><span class="mute">${esc(a.note)}</span>${srcBadge(a, a.loc)}</div>`).join('')}</div>${p.sub !== 'x' ? `<button type="button" class="go" data-go="subsystems" data-sub="${p.sub}">See it in ${esc(SUB[p.sub].name.toLowerCase())} →</button>` : ''}`;
 }
 $('#v-patterns').addEventListener('click', e => {
   const s = e.target.closest('[data-ps]'); if (s) { state.patSub = s.dataset.ps; save(); renderPatterns(); return; }
@@ -731,6 +769,8 @@ renderers.patterns = renderPatterns;
 renderers.findings = () => {
   $('#thesis').textContent = D.source.thesis;
   $('#obsList').innerHTML = D.observations.map(o => `<div class="obs"><span class="n">${o.n}</span><div><b>${esc(o.title)}</b>${o.revised ? '<span class="badge">revised in July</span>' : ''}<p class="mute">${esc(o.text)}</p><p class="small">${esc(o.section)} ${o.subs.map(s => `<button type="button" class="chip" data-go="subsystems" data-sub="${s}" style="margin-left:4px"><i class="sw" style="--c:${col(s)};margin-right:6px"></i>${esc(SUB[s].name)}</button>`).join('')}</p></div></div>`).join('');
+  $('#laterBlock').hidden = !FINDINGS.length;
+  $('#laterList').innerHTML = FINDINGS.map(f => findingHTML(f, true)).join('');
 };
 
 /* ---------- trade-offs ---------- */
@@ -820,7 +860,7 @@ renderers.evolution = () => {
   $('#moves').innerHTML = V.movements.map(m => `<div class="card"><h4>${esc(m.title)}</h4><p class="small mute">${esc(m.text)}</p></div>`).join('');
   $('#diff').innerHTML = V.diffusion.map(d => dumbRow(d.label, d.april, d.july, 4, `${d.april} → ${d.july}`)).join('') + `<p class="small mute"><span class="dot" style="border-width:3px"></span> April &nbsp; <span class="dot done"></span> July</p>`;
   $('#grow').innerHTML = V.growth.map(g => dumbRow(`${SYS[g.system].name} (${g.unit})`, g.april, g.july, g.july * 1.05, `${g.april}K → ${g.july >= 1000 ? (g.july / 1000).toFixed(2) + 'M' : g.july + 'K'}`) + `<p class="small mute" style="margin:0 0 6px">${esc(g.extra)}</p>`).join('');
-  $('#linList').innerHTML = V.lineage.map((e, i) => `<button type="button" data-e="${i}"><b>${esc(SYS[e.from].name)} → ${esc(SYS[e.to].name)}</b> <span class="mute">${esc(e.what)}</span></button>`).join('');
+  $('#linList').innerHTML = V.lineage.map((e, i) => `<button type="button" data-e="${i}"><b>${esc(SYS[e.from].name)} → ${esc(SYS[e.to].name)}</b> <span class="mute">${esc(e.what)}</span>${srcBadge(e, e.loc)}</button>`).join('');
   const C = V.commitRule;
   $('#commitTitle').textContent = C.title;
   $('#commit').innerHTML = `<p class="mute">${esc(C.april)} By July it had split:</p>` + C.july.map(k => `<div class="lvl"><div><b>${esc(k.stance)}</b><p>${esc(k.note)}</p></div><div class="chips">${k.systems.map(id => `<span class="chip">${esc(SYS[id].name)}</span>`).join('')}</div></div>`).join('') + `<p><b>${esc(C.floor)}</b></p>`;
@@ -868,7 +908,7 @@ renderers.build = renderBuild;
 /* ---------- glossary ---------- */
 function renderGloss() {
   const q = $('#glossQ').value.trim().toLowerCase();
-  $('#glossList').innerHTML = D.glossary.filter(g => !q || (g.term + ' ' + g.def).toLowerCase().includes(q)).map(g => `<dt>${esc(g.term)}</dt><dd>${esc(g.def)}</dd>`).join('') || '<dd>No matching term.</dd>';
+  $('#glossList').innerHTML = D.glossary.filter(g => !q || (g.term + ' ' + g.def).toLowerCase().includes(q)).map(g => `<dt>${esc(g.term)}${srcBadge(g)}</dt><dd>${esc(g.def)}</dd>`).join('') || '<dd>No matching term.</dd>';
 }
 $('#glossOpen').addEventListener('click', () => { $('#gloss').hidden = false; renderGloss(); $('#glossQ').focus(); });
 $('#glossClose').addEventListener('click', () => { $('#gloss').hidden = true; $('#glossOpen').focus(); });

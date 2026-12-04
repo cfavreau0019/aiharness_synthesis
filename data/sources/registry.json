@@ -1,0 +1,33 @@
+{
+  "about": "Ledger of every source considered for this repository. The base extraction defines the explorer's frame; every other integrated source is an overlay file in this folder. Excluded sources stay listed so they are not triaged twice. Add URLs to 'queue' to have the curator agent read them next.",
+  "base": "barbaste2026",
+  "search": {
+    "lastRun": null,
+    "coveredThrough": "2026-07-15",
+    "queries": [
+      "agent harness architecture",
+      "coding agent harness design patterns",
+      "agent scaffold context management compaction",
+      "LLM agent tool use permission sandbox architecture",
+      "multi-agent orchestration coding agents subagents",
+      "harness engineering agents"
+    ],
+    "venues": [
+      "arXiv cs.SE, cs.AI, cs.CL, cs.LG",
+      "Engineering blogs of harness vendors (Anthropic, OpenAI, Google, Mistral, All Hands, Sourcegraph and others)",
+      "Release notes and design docs of the systems already in the corpus"
+    ]
+  },
+  "sources": [
+    {
+      "id": "barbaste2026",
+      "role": "base",
+      "status": "integrated",
+      "file": "barbaste2026.json",
+      "url": "https://arxiv.org/abs/2609.00006",
+      "integrated": "2026-12-04"
+    }
+  ],
+  "excluded": [],
+  "queue": []
+}
